@@ -54,6 +54,9 @@ android {
 
     buildTypes {
         release {
+            // The fork installs next to the original app (another id and name) instead of replacing it.
+            applicationIdSuffix = ".fork"
+            manifestPlaceholders["appLabel"] = if (starling) "Pojarush Starling" else "Pojarush Fork"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
