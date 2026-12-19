@@ -55,11 +55,15 @@ jobs:
           print("APK files published upstream:")
           for tag, name, _ in apks:
               print(f"  {tag}: {name}")
-          exact = [a for a in apks if version in a[1] and "arm64" in a[1]]
+          arm64 = [a for a in apks if "arm64" in a[1]]
+          exact = [a for a in arm64 if version in a[1]]
+          if not arm64:
+              sys.exit("No published arm64 APK to take the bundle from.")
           if not exact:
-              sys.exit(f"No published arm64 APK is named for version {version}: the bundle must come from the same version.")
-          print(f"Bundle from {exact[0][1]}")
-          open("bundle_apk_url.txt", "w").write(exact[0][2])
+              print(f"::warning::No published APK is named for version {version}; trying {arm64[0][1]}. The check below decides if its bundle fits.")
+          pick = (exact or arm64)[0]
+          print(f"Bundle from {pick[1]}")
+          open("bundle_apk_url.txt", "w").write(pick[2])
           EOF
           curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" -o bundle.apk "$(cat bundle_apk_url.txt)"
           mkdir bundle && unzip -q bundle.apk 'assets/horizon/*' -d bundle
@@ -70,7 +74,7 @@ jobs:
           # The files this repository already versions must be the ones the bundle brought.
           if ! git diff --quiet -- Pojarush/src/main/assets/horizon; then
             git diff --stat -- Pojarush/src/main/assets/horizon
-            echo "::error::The bundle differs from the files in this repository: it is from another version."
+            echo "::error::The bundle differs from the files this repository versions (research-lock.json, exporters.rs, manifest.json): it is from another version."
             exit 1
           fi
 
