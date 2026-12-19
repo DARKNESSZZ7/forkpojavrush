@@ -1,0 +1,20 @@
+[package]
+name = "pojarush_3dskinlayers"
+version = "1.0.2"
+edition = "2024"
+license-file = "LICENSE.txt"
+description = "3D Skin Layers (test port): the second layer of the player's skin as 3D voxels. Original mod by tr7zw."
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+horizon-mod-sdk = { path = "../../crates/horizon-mod-sdk" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+
+[workspace]

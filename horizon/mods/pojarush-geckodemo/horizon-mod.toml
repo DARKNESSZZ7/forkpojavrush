@@ -1,0 +1,24 @@
+id = "pojarush_geckodemo"
+name = "PR Model Demo"
+version = "1.0.2"
+description = "Shows the GeckoLib-style model API: press J to place an animated model (a Bedrock geometry and animation from models/) in front of you, and again to take it away."
+
+authors = ["Wanders_Test3"]
+api = "0.1"
+side = "client"
+capabilities = ["game-read", "input", "render", "ui"]
+experimental = ["input", "render", "ui"]
+minecraft = "26.3"
+license = "Mod Test3 License V1.0"
+icon = "assets/pojarush_geckodemo/icon.png"
+
+[contact]
+homepage = "https://github.com/WandersTest3/Pojarush_Test3"
+sources = "https://github.com/WandersTest3/Pojarush_Test3/tree/main/horizon/mods/pojarush-geckodemo"
+issues = "https://github.com/WandersTest3/Pojarush_Test3/issues"
+
+[translations.pt_br]
+description = "Mostra a API de modelos no estilo GeckoLib: aperte J para pôr um modelo animado (geometria e animação Bedrock de models/) à sua frente, e de novo para tirá-lo."
+
+[translations.pt_pt]
+description = "Mostra a API de modelos ao estilo GeckoLib: carrega em J para pôr um modelo animado (geometria e animação Bedrock de models/) à tua frente, e outra vez para o tirar."
