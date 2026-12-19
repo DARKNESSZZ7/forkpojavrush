@@ -661,6 +661,7 @@ object HorizonManager {
             intent.getStringExtra(HorizonActivity.EXTRA_GRAPHICS_API).orEmpty(),
             intent.getStringExtra(HorizonActivity.EXTRA_SKIN_MODEL).orEmpty(),
             intent.getStringExtra(HorizonActivity.EXTRA_DATE).orEmpty(),
+            GamePerformance.stamp(),
         )
     ).joinToString("\u001f")
 
