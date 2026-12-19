@@ -22,7 +22,7 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 170
     env:
       GH_TOKEN: ${{ github.token }}
       UPSTREAM: WandersTest3/Pojarush_Test3
@@ -38,6 +38,23 @@ jobs:
 
       - name: Accept the Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      # The game (libhorizon_android.so) is Rust code. Rebuild it for arm64 so changes under horizon/ reach the APK;
+      # the 32-bit library stays the committed one.
+      - name: Install the Android NDK
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;25.2.9519653" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/25.2.9519653" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: horizon
+
+      - name: Build the game for arm64
+        run: ABIS="arm64-v8a" ./horizon/android/build-android.sh
 
       - name: Fetch the preparation bundle from a published release
         run: |
