@@ -1,0 +1,112 @@
+name: Build APK
+
+# Builds the release APKs of the app (arm64-v8a and armeabi-v7a) and uploads them as a workflow artifact.
+#
+# The preparation bundle (Pojarush/src/main/assets/horizon) is kept out of Git. This workflow takes it from the
+# APK of a published Pojarush_Test3 release, as docs/building.md describes, preferring the release whose tag
+# matches pojarush_version_name. The native libraries (jniLibs) are the ones committed to this repository.
+#
+# Signing: with the secrets KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD the APK is signed with that
+# key, so each build installs over the last one. Without them a new key is generated for the run, and a build signed
+# with another key cannot be installed over an earlier one (uninstall it first, which clears the app's data).
+# OAUTH_CLIENT_ID (optional secret) turns Microsoft sign-in on; without it the app plays offline.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: WandersTest3/Pojarush_Test3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept the Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Fetch the preparation bundle from a published release
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^pojarush_version_name=//p' Pojarush/gradle.properties)
+          gh api "repos/$UPSTREAM/releases?per_page=30" > releases.json
+          python3 - "$version" <<'EOF'
+          import json, sys
+          version = sys.argv[1]
+          picks = []
+          for r in json.load(open("releases.json")):
+              apks = [a for a in r["assets"] if a["name"].endswith(".apk") and "arm64" in a["name"]]
+              if apks:
+                  picks.append((version in (r["tag_name"] + " " + (r["name"] or "")), r["tag_name"], apks[0]["name"], apks[0]["url"]))
+          if not picks:
+              sys.exit("No release of the upstream repository has an arm64 APK to take the bundle from.")
+          exact = [p for p in picks if p[0]]
+          match, tag, name, url = (exact or picks)[0]
+          print(f"Bundle from release {tag} ({name}); exact match for {version}: {bool(exact)}")
+          open("bundle_apk_url.txt", "w").write(url)
+          EOF
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" -o bundle.apk "$(cat bundle_apk_url.txt)"
+          mkdir bundle && unzip -q bundle.apk 'assets/horizon/*' -d bundle
+          mkdir -p Pojarush/src/main/assets/horizon
+          cp -r bundle/assets/horizon/. Pojarush/src/main/assets/horizon/
+          rm -rf bundle bundle.apk releases.json bundle_apk_url.txt
+          find Pojarush/src/main/assets/horizon -type f | wc -l
+
+      - name: Set up the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > pojarush.jks
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${SECRET_KEY_PASSWORD:-$SECRET_STORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${SECRET_KEY_ALIAS:-pojarush}" >> "$GITHUB_ENV"
+            echo "Signing with the key from the repository secrets."
+          else
+            pass=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore pojarush.jks -storepass "$pass" -keypass "$pass" -alias pojarush \
+              -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Pojarush fork"
+            echo "STORE_PASSWORD=$pass" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$pass" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=pojarush" >> "$GITHUB_ENV"
+            echo "::warning::No signing secrets: this APK is signed with a key made for this run only."
+          fi
+
+      - name: Build the release APKs
+        env:
+          OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+        run: ./gradlew :Pojarush:assembleRelease --stacktrace
+
+      - name: Check the signatures
+        run: |
+          set -euo pipefail
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          for apk in Pojarush/build/outputs/apk/release/*.apk; do
+            "$apksigner" verify --print-certs "$apk" | head -3
+            ls -la "$apk"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pojarush-fork-apks
+          path: Pojarush/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
