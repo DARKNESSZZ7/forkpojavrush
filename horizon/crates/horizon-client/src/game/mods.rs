@@ -317,6 +317,9 @@ impl Game<'_> {
     pub(super) fn mods_chat(&mut self, _line: &str) {}
     pub(super) fn draw_mod_panels(&self, _batch: &mut HudBatch, _corners: &mut Corners) {}
     pub(super) fn open_mod_screen(&mut self, _owner: usize, _settings: bool) {}
+    pub(super) fn mod_entry_index(&self, _id: &str) -> Option<usize> {
+        None
+    }
     pub(super) fn mod_title_button(&mut self) {}
     pub(super) fn mod_button_icon(&mut self) -> Option<[f32; 4]> {
         None
@@ -1549,6 +1552,14 @@ impl Game<'_> {
     /// Any part of a row lies inside the page's view: drawn clipped to it.
     fn mod_ui_shown(h: f32, wy: f32, wh: f32) -> bool {
         wy + wh > MOD_UI_TOP && wy < h - MOD_UI_BOTTOM
+    }
+    /// The game's own index of the mod with this manifest id (the Mods page's rows skip some).
+    pub(super) fn mod_entry_index(&self, id: &str) -> Option<usize> {
+        self.mods
+            .mods
+            .entries()
+            .iter()
+            .position(|e| e.manifest.as_ref().is_some_and(|m| m.id == id))
     }
     /// A mod pushes its screen (`ui.open-screen`), or Options > Mods opens
     /// its settings page (`settings`, the mod's `installed` index).

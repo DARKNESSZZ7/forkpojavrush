@@ -303,7 +303,15 @@ impl Game<'_> {
                 }
                 Event::ModSettings(i) => {
                     self.mods.settings_from = Some(self.ui.options.page());
-                    self.open_mod_screen(i, true);
+                    // `i` is the row in the Mods page, which hides built-in and failed
+                    // upstream mods; the game's own list keeps them. Find the mod by id so
+                    // the button never opens another mod's settings.
+                    let id = self.settings.mods.installed.get(i).map(|m| m.id.clone());
+                    let owner = id
+                        .filter(|id| !id.is_empty())
+                        .and_then(|id| self.mod_entry_index(&id))
+                        .unwrap_or(i);
+                    self.open_mod_screen(owner, true);
                 }
                 Event::NativeSettings(i) => self.native_settings_refresh(i),
                 Event::NativeButton(i, b) => self.native_settings_event(i, b),
