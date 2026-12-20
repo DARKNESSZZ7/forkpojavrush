@@ -40,4 +40,24 @@ for ABI in ${ABIS:-arm64-v8a armeabi-v7a}; do
   "$CC" -O2 -fPIE -pie -Wall -o "$JNI/libpojajava.so" "$HERE/pojajava.c" -ldl
   "$TC/llvm-strip" "$JNI/libpojajava.so"
   echo "Copied libhorizon_android.so, libhorizon_prepare.so and libpojajava.so to $JNI"
+
+  # Custom Adreno drivers (Turnip): libadrenotools' hook libraries and libpojadreno.so, arm64 only.
+  # ADRENOTOOLS_SRC is a checkout of bylaws/libadrenotools with its submodules; without one the
+  # build goes on without them and the app hides the option (the game then uses the system driver).
+  if [ "$ABI" = arm64-v8a ] && [ -n "${ADRENOTOOLS_SRC:-}" ]; then
+    ADRENO_BUILD="$TARGET_DIR/adreno-$ABI"
+    rm -rf "$ADRENO_BUILD"
+    cmake -S "$HERE/adreno" -B "$ADRENO_BUILD" -G Ninja \
+      -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+      -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$API" -DANDROID_STL=c++_static \
+      -DCMAKE_BUILD_TYPE=Release -DADRENOTOOLS_SRC="$ADRENOTOOLS_SRC"
+    cmake --build "$ADRENO_BUILD"
+    for LIB in pojadreno main_hook file_redirect_hook gsl_alloc_hook hook_impl; do
+      FOUND="$(find "$ADRENO_BUILD" -name "lib$LIB.so" | head -n 1)"
+      [ -n "$FOUND" ] || { echo "lib$LIB.so was not built" >&2; exit 1; }
+      cp "$FOUND" "$JNI/lib$LIB.so"
+      "$TC/llvm-strip" "$JNI/lib$LIB.so"
+    done
+    echo "Copied the libadrenotools libraries to $JNI"
+  fi
 done

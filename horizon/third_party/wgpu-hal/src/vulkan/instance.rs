@@ -161,6 +161,70 @@ unsafe extern "system" fn debug_utils_messenger_callback(
     vk::FALSE
 }
 
+/// Pojarush: a custom Adreno driver (Turnip, say) opened through libadrenotools, when the launcher
+/// asked for one with `HORIZON_VK_DRIVER_DIR`/`_NAME` (the driver), `HORIZON_VK_HOOK_DIR` (the
+/// app's nativeLibraryDir) and `HORIZON_VK_TMP_DIR`. Any step that fails gives `None`, and the
+/// game goes on with the system's Vulkan.
+#[cfg(target_os = "android")]
+fn custom_driver_entry() -> Option<ash::Entry> {
+    use std::{env, ffi::CString};
+
+    let var = |name: &str| env::var(name).ok().filter(|v| !v.is_empty());
+    let driver_dir = var("HORIZON_VK_DRIVER_DIR")?;
+    let driver_name = var("HORIZON_VK_DRIVER_NAME")?;
+    let hook_dir = var("HORIZON_VK_HOOK_DIR")?;
+    let tmp_dir = var("HORIZON_VK_TMP_DIR").unwrap_or_default();
+
+    type OpenVulkan = unsafe extern "C" fn(
+        *const core::ffi::c_char,
+        *const core::ffi::c_char,
+        *const core::ffi::c_char,
+        *const core::ffi::c_char,
+    ) -> *const c_void;
+
+    let result = (|| {
+        let shim =
+            unsafe { libloading::Library::new(std::format!("{hook_dir}/libpojadreno.so")) }.ok()?;
+        let proc_addr = {
+            let open: libloading::Symbol<'_, OpenVulkan> =
+                unsafe { shim.get(b"pojadreno_open_vulkan\0") }.ok()?;
+            let hook_dir = CString::new(hook_dir.as_str()).ok()?;
+            let tmp_dir = CString::new(tmp_dir.as_str()).ok()?;
+            let driver_dir = CString::new(driver_dir.as_str()).ok()?;
+            let driver_name = CString::new(driver_name.as_str()).ok()?;
+            unsafe {
+                open(
+                    hook_dir.as_ptr(),
+                    tmp_dir.as_ptr(),
+                    driver_dir.as_ptr(),
+                    driver_name.as_ptr(),
+                )
+            }
+        };
+        if proc_addr.is_null() {
+            return None;
+        }
+        // The loader and the driver stay mapped for the life of the process.
+        core::mem::forget(shim);
+        let static_fn = ash::StaticFn {
+            get_instance_proc_addr: unsafe {
+                core::mem::transmute::<*const c_void, vk::PFN_vkGetInstanceProcAddr>(proc_addr)
+            },
+        };
+        Some(unsafe { ash::Entry::from_static_fn(static_fn) })
+    })();
+    match &result {
+        Some(_) => log::warn!("Vulkan: using the custom driver {driver_name} from {driver_dir}"),
+        None => log::warn!("Vulkan: the custom driver could not be loaded; using the system's"),
+    }
+    result
+}
+
+#[cfg(not(target_os = "android"))]
+fn custom_driver_entry() -> Option<ash::Entry> {
+    None
+}
+
 impl super::DebugUtilsCreateInfo {
     fn to_vk_create_info(&self) -> vk::DebugUtilsMessengerCreateInfoEXT<'_> {
         let user_data_ptr: *const super::DebugUtilsMessengerUserData = &*self.callback_data;
@@ -580,7 +644,10 @@ impl super::Instance {
             #[cfg(target_env = "ohos")]
             let loaded = ash::Entry::load_from("libvulkan.so");
             #[cfg(not(target_env = "ohos"))]
-            let loaded = ash::Entry::load();
+            let loaded = match custom_driver_entry() {
+                Some(entry) => Ok(entry),
+                None => ash::Entry::load(),
+            };
             loaded
         }
         .map_err(|err| {

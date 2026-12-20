@@ -42,6 +42,7 @@ class HorizonActivity : GameActivity() {
         const val EXTRA_CACHE = "horizon_cache"
         const val EXTRA_PREWARM = "horizon_prewarm"
         const val EXTRA_GRAPHICS_API = "horizon_graphics_api"
+        const val EXTRA_VK_DRIVER = "horizon_vk_driver"
         const val EXTRA_SKIN_MODEL = "horizon_skin_model"
         const val EXTRA_DATE = "horizon_date"
     }
@@ -83,6 +84,29 @@ class HorizonActivity : GameActivity() {
         if (content.translationY != shift) content.translationY = shift
     }
 
+    /// The custom Vulkan driver, when this launch has one. A launch that is not confirmed within
+    /// 25 s leaves a marker behind: the next one finds it, takes that for a crash caused by the driver,
+    /// and goes on with the system's driver (the player can turn the driver on again in Settings).
+    private fun applyCustomDriver(home: String) {
+        val setenv = { name: String, value: String? ->
+            if (value == null) Os.unsetenv(name) else Os.setenv(name, value, true)
+        }
+        var value = intent.getStringExtra(EXTRA_VK_DRIVER).orEmpty()
+        val marker = File(home, "vk-driver-pending")
+        if (value.isNotEmpty()) {
+            if (marker.exists()) {
+                marker.delete()
+                CustomDriver.disableAfterCrash(this)
+                value = ""
+                android.widget.Toast.makeText(this, com.wanderstest3.pojarush.R.string.custom_driver_crashed, android.widget.Toast.LENGTH_LONG).show()
+            } else {
+                runCatching { marker.writeText("1") }
+                micHandler.postDelayed({ marker.delete() }, 25_000L)
+            }
+        }
+        CustomDriver.applyEnvironment(this, value, setenv)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val args = intent.getStringArrayListExtra(EXTRA_ARGS).orEmpty()
         val gameDir = intent.getStringExtra(EXTRA_GAME_DIR).orEmpty()
@@ -106,6 +130,7 @@ class HorizonActivity : GameActivity() {
         (intent.getStringExtra(EXTRA_GRAPHICS_API) ?: settings.graphicsApi).let {
             if (it == "auto") Os.unsetenv("HORIZON_GRAPHICS_API") else Os.setenv("HORIZON_GRAPHICS_API", it, true)
         }
+        applyCustomDriver(home)
         Os.setenv("HOME", home, true)
         Os.setenv("TMPDIR", cacheDir.absolutePath, true)
         runCatching {

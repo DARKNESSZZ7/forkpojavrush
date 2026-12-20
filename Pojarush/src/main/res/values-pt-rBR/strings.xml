@@ -170,6 +170,16 @@
     <string name="graphics_api_vulkan">Vulkan</string>
     <string name="graphics_api_opengl">OpenGL</string>
     <string name="graphics_api_desc">Vale na próxima vez que o jogo iniciar. Se o Vulkan travar ou fechar no seu celular, tente o OpenGL.</string>
+    <string name="custom_driver_title">Driver de GPU customizado (Adreno)</string>
+    <string name="custom_driver_use">Usar driver customizado</string>
+    <string name="custom_driver_desc">Experimental. Carrega um driver Turnip no lugar do driver do sistema quando o jogo usa Vulkan. Só para celulares Qualcomm Adreno.</string>
+    <string name="custom_driver_none">Nenhum driver importado</string>
+    <string name="custom_driver_current">Driver: %1$s</string>
+    <string name="custom_driver_import">Importar driver</string>
+    <string name="custom_driver_remove">Remover</string>
+    <string name="custom_driver_import_failed">Não foi possível importar o driver: %1$s</string>
+    <string name="custom_driver_crashed">O jogo fechou ao iniciar com o driver customizado, então ele foi desligado. Ligue de novo para tentar outra vez.</string>
+    <string name="custom_driver_hint">Importe um .zip de driver Turnip (com o meta.json) ou o .so do driver. Vale na próxima vez que o jogo iniciar. Se o jogo travar, o app desliga o driver sozinho.</string>
     <string name="editor_modified">● editado</string>
     <string name="editor_unsaved_title">Alterações não salvas</string>
     <string name="editor_unsaved_text">Você editou este layout e não salvou.</string>

@@ -533,6 +533,66 @@ fun GraphicsApiSettings(settings: ControlSettings) {
     }
 }
 
+/// Experimental custom Vulkan driver (Turnip) for Adreno phones. Nothing shows on other GPUs: the
+/// driver only works on Adreno, and on Mali, PowerVR and the rest it would crash the game.
+@Composable
+fun CustomDriverSettings(settings: ControlSettings) {
+    val context = LocalContext.current
+    if (!remember { com.wanderstest3.pojarush.horizon.CustomDriver.supported(context) }) return
+    val driver = com.wanderstest3.pojarush.horizon.CustomDriver
+    var enabled by remember { mutableStateOf(settings.customDriver) }
+    var label by remember { mutableStateOf(driver.label(context)) }
+    var disabled by remember { mutableStateOf(driver.wasDisabled(context)) }
+    val failed = stringResource(R.string.custom_driver_import_failed, "%s")
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { driver.import(context, uri) }
+                .onSuccess { label = it; disabled = false }
+                .onFailure { Toast.makeText(context, failed.replace("%s", it.message.orEmpty()), Toast.LENGTH_LONG).show() }
+        }
+    }
+    PojarushCard {
+        CardTitle(stringResource(R.string.custom_driver_title))
+        SettingSwitch(
+            stringResource(R.string.custom_driver_use),
+            enabled && label != null,
+            stringResource(R.string.custom_driver_desc),
+        ) {
+            if (it && label == null) {
+                Toast.makeText(context, R.string.custom_driver_none, Toast.LENGTH_LONG).show()
+            } else {
+                enabled = it
+                settings.customDriver = it
+                if (it) { driver.clearDisabled(context); disabled = false }
+            }
+        }
+        Text(
+            label?.let { stringResource(R.string.custom_driver_current, it) } ?: stringResource(R.string.custom_driver_none),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        if (disabled) {
+            Text(
+                stringResource(R.string.custom_driver_crashed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.custom_driver_import)) }
+            if (label != null) {
+                OutlinedButton(onClick = {
+                    driver.remove(context)
+                    label = null
+                    enabled = false
+                    settings.customDriver = false
+                }) { Text(stringResource(R.string.custom_driver_remove)) }
+            }
+        }
+        Hint(stringResource(R.string.custom_driver_hint))
+    }
+}
+
 /// The Vulkan version the system reports for this device, or null when it reports none:
 /// FEATURE_VULKAN_HARDWARE_VERSION carries the version in Vulkan's own packing, and the
 /// loader has to be there for wgpu to open a Vulkan device at all.

@@ -659,6 +659,7 @@ object HorizonManager {
     private fun keyOf(intent: Intent) = (
         intent.getStringArrayListExtra(HorizonActivity.EXTRA_ARGS).orEmpty() + listOf(
             intent.getStringExtra(HorizonActivity.EXTRA_GRAPHICS_API).orEmpty(),
+            intent.getStringExtra(HorizonActivity.EXTRA_VK_DRIVER).orEmpty(),
             intent.getStringExtra(HorizonActivity.EXTRA_SKIN_MODEL).orEmpty(),
             intent.getStringExtra(HorizonActivity.EXTRA_DATE).orEmpty(),
             GamePerformance.stamp(),
@@ -842,6 +843,10 @@ object HorizonManager {
             .putExtra(HorizonActivity.EXTRA_LOGS, gameDir.absolutePath)
             .putExtra(HorizonActivity.EXTRA_CACHE, cacheRoot.apply { mkdirs() }.absolutePath)
             .putExtra(HorizonActivity.EXTRA_GRAPHICS_API, graphicsApi(context))
+            .putExtra(
+                HorizonActivity.EXTRA_VK_DRIVER,
+                CustomDriver.launchValue(context, com.wanderstest3.pojarush.controls.ControlSettings(context).customDriver),
+            )
             .putExtra(HorizonActivity.EXTRA_SKIN_MODEL, com.wanderstest3.pojarush.controls.ControlSettings(context).skinModel)
             .putExtra(HorizonActivity.EXTRA_DATE, com.wanderstest3.pojarush.controls.ControlSettings(context).gameDate)
     }

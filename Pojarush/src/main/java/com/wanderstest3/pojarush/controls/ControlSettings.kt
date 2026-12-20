@@ -71,6 +71,10 @@ class ControlSettings(context: Context) {
     var graphicsApi: String
         get() = prefs.getString("graphics_api", "auto")?.takeIf { it in GRAPHICS_APIS } ?: "auto"
         set(v) = prefs.edit().putString("graphics_api", v).apply()
+    /// Experimental: a custom Vulkan driver (Turnip) on Adreno phones. Off until the player turns it on.
+    var customDriver: Boolean
+        get() = prefs.getBoolean("custom_driver", false)
+        set(v) = prefs.edit().putBoolean("custom_driver", v).apply()
     var cursorCenter: Boolean
         get() = prefs.getBoolean("cursor_center", false)
         set(v) = prefs.edit().putBoolean("cursor_center", v).apply()

@@ -39,3 +39,10 @@ or Apache-2.0; both licenses are in that folder (`LICENSE.MIT`, `LICENSE.APACHE`
 Horizon adds: `return`'s implicit conversion to the function's type (`return 1;` in a
 `float` function), and a matrix built from one vector of as many components (`mat2(vec4)`), and a repeated
 prototype taken as GLSL takes it.
+
+## libadrenotools
+
+The Android build fetches [libadrenotools](https://github.com/bylaws/libadrenotools) (BSD-2-Clause,
+Copyright (c) 2021 Billy Laws) and its submodule liblinkernsbypass, and links them into
+`libpojadreno.so` (`android/adreno/`). They load a custom Adreno Vulkan driver when the player asks
+for one; the sources are not part of this repository.

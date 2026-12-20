@@ -171,6 +171,16 @@
     <string name="graphics_api_vulkan">Vulkan</string>
     <string name="graphics_api_opengl">OpenGL</string>
     <string name="graphics_api_desc">Applies the next time the game starts. If Vulkan crashes or freezes on your phone, try OpenGL.</string>
+    <string name="custom_driver_title">Custom GPU driver (Adreno)</string>
+    <string name="custom_driver_use">Use custom driver</string>
+    <string name="custom_driver_desc">Experimental. Loads a Turnip driver in place of the system one when the game uses Vulkan. Only for Qualcomm Adreno phones.</string>
+    <string name="custom_driver_none">No driver imported</string>
+    <string name="custom_driver_current">Driver: %1$s</string>
+    <string name="custom_driver_import">Import driver</string>
+    <string name="custom_driver_remove">Remove</string>
+    <string name="custom_driver_import_failed">Could not import the driver: %1$s</string>
+    <string name="custom_driver_crashed">The game closed while starting with the custom driver, so it was switched off. Turn it on again to retry.</string>
+    <string name="custom_driver_hint">Import a Turnip driver .zip (with its meta.json) or the driver .so. Applies the next time the game starts. If the game crashes, the app switches the driver off by itself.</string>
     <string name="editor_modified">● edited</string>
     <string name="editor_unsaved_title">Unsaved changes</string>
     <string name="editor_unsaved_text">You edited this layout and have not saved it.</string>

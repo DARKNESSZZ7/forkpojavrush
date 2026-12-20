@@ -53,6 +53,16 @@ jobs:
         with:
           workspaces: horizon
 
+      # libadrenotools loads a custom Adreno driver (Turnip); its hook libraries and libpojadreno.so
+      # are built from this checkout by build-android.sh (arm64 only), pinned to one commit.
+      - name: Fetch libadrenotools
+        run: |
+          set -euo pipefail
+          git clone --recurse-submodules https://github.com/bylaws/libadrenotools.git "$RUNNER_TEMP/libadrenotools"
+          git -C "$RUNNER_TEMP/libadrenotools" checkout 8fae8ce254dfc1344527e05301e43f37dea2df80
+          git -C "$RUNNER_TEMP/libadrenotools" submodule update --init --recursive
+          echo "ADRENOTOOLS_SRC=$RUNNER_TEMP/libadrenotools" >> "$GITHUB_ENV"
+
       - name: Build the game for arm64
         run: ABIS="arm64-v8a" ./horizon/android/build-android.sh
 
