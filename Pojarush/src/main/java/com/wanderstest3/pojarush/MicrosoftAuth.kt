@@ -40,9 +40,13 @@ object MicrosoftAuth {
         return minecraftLogin(json.getString("access_token"), json.optString("refresh_token"))
     }
 
+    /// Whether this Microsoft account's Minecraft token is expired (or about to be) and can be renewed.
+    fun needsRefresh(profile: Profile?): Boolean =
+        profile != null && profile.microsoft && profile.refreshToken.isNotBlank() &&
+            System.currentTimeMillis() >= profile.expiresAt - 5 * 60_000L
+
     fun refresh(profile: Profile): Profile {
-        if (!profile.microsoft || profile.refreshToken.isBlank()) return profile
-        if (System.currentTimeMillis() < profile.expiresAt - 5 * 60_000L) return profile
+        if (!needsRefresh(profile)) return profile
         val (status, json) = postFormRaw(
             TOKEN,
             mapOf(

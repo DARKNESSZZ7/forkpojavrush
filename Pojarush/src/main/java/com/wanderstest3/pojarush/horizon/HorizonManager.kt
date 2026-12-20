@@ -655,16 +655,42 @@ object HorizonManager {
         return am.runningAppProcesses.orEmpty().any { it.processName == name }
     }
 
+    /// The game reads its Microsoft session once, at start, so a warm game keeps the token it started
+    /// with. A short fingerprint of it goes in the key: a renewed token starts a new game instead of
+    /// reusing one that would join online servers with an expired session.
+    private fun sessionStamp(profile: Profile?): String {
+        val token = profile?.takeIf { it.microsoft }?.accessToken?.takeIf { it.isNotBlank() } ?: return ""
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray())
+        return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+
     /// What a prewarmed game was started with: a change to any of it (renderer included) starts a new one.
-    private fun keyOf(intent: Intent) = (
+    private fun keyOf(intent: Intent, profile: Profile?) = (
         intent.getStringArrayListExtra(HorizonActivity.EXTRA_ARGS).orEmpty() + listOf(
             intent.getStringExtra(HorizonActivity.EXTRA_GRAPHICS_API).orEmpty(),
             intent.getStringExtra(HorizonActivity.EXTRA_VK_DRIVER).orEmpty(),
             intent.getStringExtra(HorizonActivity.EXTRA_SKIN_MODEL).orEmpty(),
             intent.getStringExtra(HorizonActivity.EXTRA_DATE).orEmpty(),
             GamePerformance.stamp(),
+            sessionStamp(profile),
         )
     ).joinToString("\u001f")
+
+    private val refreshLock = Any()
+    private val refreshing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /// The account with a Minecraft token that is still good, renewed (and saved) when it is due.
+    /// Does network work: never call it on the main thread. A failed renewal keeps the old profile.
+    fun freshProfile(profile: Profile?): Profile? {
+        if (profile == null || !profile.microsoft) return profile
+        synchronized(refreshLock) {
+            val current = Accounts.profiles.value.firstOrNull { it.key == profile.key } ?: profile
+            if (!MicrosoftAuth.needsRefresh(current)) return current
+            return runCatching { MicrosoftAuth.refresh(current) }
+                .onSuccess { if (it !== current) Accounts.update(it) }
+                .getOrDefault(current)
+        }
+    }
 
     @Volatile
     var exiting = false
@@ -676,11 +702,21 @@ object HorizonManager {
         if (!force && now - lastPrewarm < 700) return
         if (isGameRunning(context)) return
         if (!force && lastRunFailed()) return
+        if (MicrosoftAuth.needsRefresh(profile)) {
+            // An expired token would reach the warm game and stay there: renew it first, off the main thread.
+            if (!refreshing.compareAndSet(false, true)) return
+            val app = context.applicationContext
+            Thread {
+                val fresh = try { freshProfile(profile) } finally { refreshing.set(false) }
+                if (!MicrosoftAuth.needsRefresh(fresh)) restartHandler.post { prewarm(app, fresh, force) }
+            }.start()
+            return
+        }
         lastPrewarm = now
         runCatching {
             val intent = launchIntent(context, profile).putExtra(HorizonActivity.EXTRA_PREWARM, true)
             revealFile.delete()
-            prewarmKeyFile.writeText(keyOf(intent))
+            prewarmKeyFile.writeText(keyOf(intent, profile))
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
         }
     }
@@ -708,8 +744,9 @@ object HorizonManager {
     }.getOrDefault(false)
 
     fun play(context: Context, profile: Profile?) {
-        val intent = launchIntent(context, profile)
-        val warm = isGameRunning(context) && runCatching { prewarmKeyFile.readText() == keyOf(intent) }.getOrDefault(false)
+        val account = freshProfile(profile)
+        val intent = launchIntent(context, account)
+        val warm = isGameRunning(context) && runCatching { prewarmKeyFile.readText() == keyOf(intent, account) }.getOrDefault(false)
         if (warm) {
             revealFile.writeText("1")
             context.startActivity(
