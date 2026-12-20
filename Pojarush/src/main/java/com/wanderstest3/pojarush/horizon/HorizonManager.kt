@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.system.Os
 import android.util.Log
+import com.wanderstest3.pojarush.Accounts
 import com.wanderstest3.pojarush.BuildConfig
 import com.wanderstest3.pojarush.Http
 import com.wanderstest3.pojarush.JavaRuntime
+import com.wanderstest3.pojarush.MicrosoftAuth
 import com.wanderstest3.pojarush.Paths
 import com.wanderstest3.pojarush.Profile
 import kotlinx.coroutines.CoroutineScope
@@ -683,12 +685,15 @@ object HorizonManager {
     /// Does network work: never call it on the main thread. A failed renewal keeps the old profile.
     fun freshProfile(profile: Profile?): Profile? {
         if (profile == null || !profile.microsoft) return profile
-        synchronized(refreshLock) {
+        return synchronized(refreshLock) {
             val current = Accounts.profiles.value.firstOrNull { it.key == profile.key } ?: profile
-            if (!MicrosoftAuth.needsRefresh(current)) return current
-            return runCatching { MicrosoftAuth.refresh(current) }
-                .onSuccess { if (it !== current) Accounts.update(it) }
-                .getOrDefault(current)
+            if (!MicrosoftAuth.needsRefresh(current)) {
+                current
+            } else {
+                val renewed = runCatching { MicrosoftAuth.refresh(current) }.getOrDefault(current)
+                if (renewed !== current) Accounts.update(renewed)
+                renewed
+            }
         }
     }
 
