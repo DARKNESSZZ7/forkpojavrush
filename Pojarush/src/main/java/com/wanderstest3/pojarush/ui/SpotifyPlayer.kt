@@ -52,7 +52,8 @@ object SpotifyPlayer {
     @SuppressLint("SetJavaScriptEnabled")
     fun webView(context: Context): WebView {
         web?.let { return it }
-        val view = WebView(context).apply {
+        val view = WebView(context)
+        view.apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
@@ -64,10 +65,9 @@ object SpotifyPlayer {
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            CookieManager.getInstance().apply {
-                setAcceptCookie(true)
-                setAcceptThirdPartyCookies(this@apply, true)
-            }
+            val cookies = CookieManager.getInstance()
+            cookies.setAcceptCookie(true)
+            cookies.setAcceptThirdPartyCookies(this, true)
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = false
                 override fun onPageFinished(view: WebView, url: String?) {
