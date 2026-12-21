@@ -549,29 +549,9 @@
     <string name="perf_upload_kib">%1$d KiB</string>
     <string name="perf_upload_mib">%1$d MiB</string>
     <string name="perf_reset">Restore defaults</string>
-    <!-- VPN -->
-    <string name="vpn_title">VPN</string>
-    <string name="vpn_desc">Sends the game\'s connection through a WireGuard tunnel (your own server, Cloudflare WARP, Mullvad, Proton and others give you a .conf file). It can lower the ping when the route to the server through your mobile data or Wi-Fi is bad; if that route is already good, it only adds a hop.</string>
-    <string name="vpn_status_no_config">No configuration yet. Import a WireGuard .conf file or paste its text.</string>
-    <string name="vpn_status_off">Disconnected</string>
-    <string name="vpn_status_connecting">Connecting…</string>
-    <string name="vpn_status_on">Connected</string>
-    <string name="vpn_status_error">Could not connect</string>
-    <string name="vpn_connect">Connect</string>
-    <string name="vpn_disconnect">Disconnect</string>
-    <string name="vpn_import_file">Import file</string>
-    <string name="vpn_paste">Paste configuration</string>
-    <string name="vpn_save">Save</string>
-    <string name="vpn_remove">Remove</string>
-    <string name="vpn_saved">VPN configuration saved</string>
-    <string name="vpn_auto">Connect when playing</string>
-    <string name="vpn_auto_desc">Turns the VPN on when you tap Play. Connect it once from here first, so the phone remembers the permission.</string>
-    <string name="vpn_only_app">Only the game uses the VPN</string>
-    <string name="vpn_only_app_desc">The rest of the phone keeps its normal connection. Turn it off to send everything through the VPN.</string>
-    <string name="vpn_reconnect">Disconnect and connect again for this to apply.</string>
-    <string name="vpn_error_empty">The configuration is empty.</string>
-    <string name="vpn_error_invalid">That is not a valid WireGuard configuration.</string>
-    <string name="vpn_error_read">Could not read that file.</string>
-    <string name="vpn_error_no_config">Add a VPN configuration first.</string>
-    <string name="vpn_error_permission">Android did not allow the VPN. Try again and accept the permission.</string>
+    <string name="spotify_title">Spotify</string>
+    <string name="spotify_desc">Opens the Spotify web player inside the launcher. Log in with your own account once; it stays signed in. Music keeps playing after you close the screen. A Spotify Premium account is needed to play full songs.</string>
+    <string name="spotify_open">Open Spotify</string>
+    <string name="spotify_close">Close</string>
+    <string name="spotify_stop">Stop</string>
 </resources>

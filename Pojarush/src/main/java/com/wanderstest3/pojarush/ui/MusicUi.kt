@@ -46,6 +46,7 @@ fun MusicPage() {
         tracks = MusicLibrary.tracks(context)
         WallpaperState.version++
     }
+    SpotifyCard()
     PojarushCard {
         Text(stringResource(R.string.music_title), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.music_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

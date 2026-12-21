@@ -548,29 +548,9 @@
     <string name="perf_upload_kib">%1$d KiB</string>
     <string name="perf_upload_mib">%1$d MiB</string>
     <string name="perf_reset">Restaurar padrões</string>
-    <!-- VPN -->
-    <string name="vpn_title">VPN</string>
-    <string name="vpn_desc">Manda a conexão do jogo por um túnel WireGuard (seu próprio servidor, Cloudflare WARP, Mullvad, Proton e outros dão um arquivo .conf). Pode baixar o ping quando a rota até o servidor pelo 5G ou Wi-Fi é ruim; se a rota já é boa, só adiciona um salto.</string>
-    <string name="vpn_status_no_config">Nenhuma configuração ainda. Importe um arquivo .conf do WireGuard ou cole o texto.</string>
-    <string name="vpn_status_off">Desconectado</string>
-    <string name="vpn_status_connecting">Conectando…</string>
-    <string name="vpn_status_on">Conectado</string>
-    <string name="vpn_status_error">Não foi possível conectar</string>
-    <string name="vpn_connect">Conectar</string>
-    <string name="vpn_disconnect">Desconectar</string>
-    <string name="vpn_import_file">Importar arquivo</string>
-    <string name="vpn_paste">Colar configuração</string>
-    <string name="vpn_save">Salvar</string>
-    <string name="vpn_remove">Remover</string>
-    <string name="vpn_saved">Configuração do VPN salva</string>
-    <string name="vpn_auto">Conectar ao jogar</string>
-    <string name="vpn_auto_desc">Liga o VPN quando você toca em Jogar. Conecte uma vez por aqui antes, para o celular guardar a permissão.</string>
-    <string name="vpn_only_app">Só o jogo usa o VPN</string>
-    <string name="vpn_only_app_desc">O resto do celular continua com a conexão normal. Desligue para mandar tudo pelo VPN.</string>
-    <string name="vpn_reconnect">Desconecte e conecte de novo para isso valer.</string>
-    <string name="vpn_error_empty">A configuração está vazia.</string>
-    <string name="vpn_error_invalid">Isso não é uma configuração WireGuard válida.</string>
-    <string name="vpn_error_read">Não foi possível ler esse arquivo.</string>
-    <string name="vpn_error_no_config">Adicione uma configuração de VPN primeiro.</string>
-    <string name="vpn_error_permission">O Android não liberou o VPN. Tente de novo e aceite a permissão.</string>
+    <string name="spotify_title">Spotify</string>
+    <string name="spotify_desc">Abre o player web do Spotify dentro do launcher. Entre com a sua conta uma vez e ela continua logada. A música segue tocando depois de fechar a tela. É preciso Spotify Premium para tocar músicas completas.</string>
+    <string name="spotify_open">Abrir Spotify</string>
+    <string name="spotify_close">Fechar</string>
+    <string name="spotify_stop">Parar</string>
 </resources>

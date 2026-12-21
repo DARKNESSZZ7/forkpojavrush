@@ -148,7 +148,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.commons.compress)
     implementation(libs.xz)
-    implementation(libs.wireguard.tunnel)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

@@ -15,7 +15,6 @@ coroutines = "1.11.0"
 okhttp = "5.5.0"
 compress = "1.28.0"
 xz = "1.12"
-wireguard = "1.0.20230706"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -31,7 +30,6 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "compress" }
 xz = { module = "org.tukaani:xz", version.ref = "xz" }
-wireguard-tunnel = { module = "com.wireguard.android:tunnel", version.ref = "wireguard" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
