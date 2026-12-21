@@ -354,7 +354,7 @@ impl Game<'_> {
                 }
                 None => {
                     r.set_world_post(
-                        s.horizon.resolution_scale as f32 / 100.0,
+                        s.horizon.resolution_scale as f32 / 100.0 * self.extras.adaptive.factor(),
                         s.horizon.fxaa,
                         s.horizon.taa,
                         s.horizon.upscaling.ratio(),

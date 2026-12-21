@@ -75,6 +75,11 @@ class ControlSettings(context: Context) {
     var customDriver: Boolean
         get() = prefs.getBoolean("custom_driver", false)
         set(v) = prefs.edit().putBoolean("custom_driver", v).apply()
+    /// Frame-rate stabiliser: caps the game at 60, matches the screen to 60 Hz and lets the engine lower the
+    /// world's resolution a step while the GPU cannot keep up. On by default.
+    var stabilizeFps: Boolean
+        get() = prefs.getBoolean("stabilize_fps", true)
+        set(v) = prefs.edit().putBoolean("stabilize_fps", v).apply()
     /// Which of the imported drivers is selected ("" = none).
     var customDriverId: String
         get() = prefs.getString("custom_driver_id", "") ?: ""

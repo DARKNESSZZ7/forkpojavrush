@@ -40,7 +40,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.wanderstest3.pojarush.KeepAliveService
 import com.wanderstest3.pojarush.R
+import com.wanderstest3.pojarush.SpotifyBridge
 import com.wanderstest3.pojarush.SpotifyKeepAliveService
+import android.view.View
+import android.webkit.RenderProcessGoneDetail
 
 /**
  * Spotify inside the launcher: opens the Spotify web player (open.spotify.com) in a WebView.
@@ -70,12 +73,25 @@ object SpotifyPlayer {
             settings.databaseEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.userAgentString = DESKTOP_UA
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            settings.setSupportZoom(true)
-            settings.builtInZoomControls = true
+            // The launcher is landscape: the page gets the screen's own width in CSS pixels (about 900 on a phone),
+            // which is where Spotify's desktop layout fits at 100%. A wide viewport would shrink it to a 980 px page.
+            settings.useWideViewPort = false
+            settings.loadWithOverviewMode = false
+            settings.textZoom = 100
+            settings.setSupportZoom(false)
+            settings.builtInZoomControls = false
             settings.displayZoomControls = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.setGeolocationEnabled(false)
+            settings.saveFormData = false
+            // No Safe Browsing lookup before every load; the page is always Spotify's.
+            settings.safeBrowsingEnabled = false
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            // Keep the renderer process alive for the music; the player is what the person asked to keep running.
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             val cookies = CookieManager.getInstance()
             cookies.setAcceptCookie(true)
             cookies.setAcceptThirdPartyCookies(this, true)
@@ -83,6 +99,11 @@ object SpotifyPlayer {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = false
                 override fun onPageFinished(view: WebView, url: String?) {
                     CookieManager.getInstance().flush()
+                }
+                // Low memory (the game is heavy) can kill the page's renderer: reload it instead of taking the app down.
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    view.loadUrl(HOME)
+                    return true
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -95,6 +116,7 @@ object SpotifyPlayer {
             loadUrl(HOME)
         }
         web = view
+        SpotifyBridge.setOn(app, true)
         watchLifecycle(app)
         KeepAliveService.start(app, SpotifyKeepAliveService::class.java)
         return view
@@ -135,6 +157,10 @@ object SpotifyPlayer {
         (view.parent as? ViewGroup)?.removeView(view)
         (view.context as? MutableContextWrapper)?.baseContext = activity
         container.addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        view.alpha = 1f
+        view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        view.settings.blockNetworkImage = false
+        lite(false)
         view.onResume()
     }
 
@@ -146,12 +172,30 @@ object SpotifyPlayer {
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         content.addView(view, FrameLayout.LayoutParams(1, 1).apply { gravity = android.view.Gravity.BOTTOM or android.view.Gravity.END })
         view.alpha = 0.01f
+        // Out of sight the page only has to play: no GPU layer, no cover art, no animations, nothing painted.
+        // The game is using the same phone, and the web player is the heaviest page it will share it with.
+        view.setLayerType(View.LAYER_TYPE_NONE, null)
+        view.settings.blockNetworkImage = true
+        lite(true)
         view.onResume()
         view.resumeTimers()
         CookieManager.getInstance().flush()
     }
 
     fun isRunning() = web != null
+
+    /// Lite mode while parked: stops the page's animations and hides what would be painted. The player's own
+    /// controls still answer (they are clicked by test id, painted or not).
+    private fun lite(on: Boolean) {
+        val js = if (on) {
+            "(function(){var s=document.getElementById('pj-lite');if(!s){s=document.createElement('style');s.id='pj-lite';" +
+                "s.textContent='*{animation:none!important;transition:none!important;scroll-behavior:auto!important}" +
+                "body{visibility:hidden!important}';(document.head||document.documentElement).appendChild(s);}})();"
+        } else {
+            "(function(){var s=document.getElementById('pj-lite');if(s){s.remove();}})();"
+        }
+        web?.evaluateJavascript(js, null)
+    }
 
     fun playPause() = click("control-button-playpause")
     fun next() = click("control-button-skip-forward")
@@ -173,6 +217,7 @@ object SpotifyPlayer {
         web = null
         callbacks?.let { (context.applicationContext as Application).unregisterActivityLifecycleCallbacks(it) }
         callbacks = null
+        SpotifyBridge.setOn(context.applicationContext, false)
         KeepAliveService.stop(context.applicationContext, SpotifyKeepAliveService::class.java)
     }
 }

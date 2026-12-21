@@ -102,6 +102,7 @@ mod events;
 mod execution_role;
 mod explosion;
 mod hand_motion;
+mod adaptive;
 mod extras;
 mod falling_damage;
 mod fangs;
@@ -15097,6 +15098,45 @@ impl ApplicationHandler for Game<'_> {
                                 r.gpu_times.last().copied(),
                             );
                             self.frame_stats.record_cpu(ms(cpu));
+                            // Frame-rate stabiliser: late frames from the GPU lower the world's
+                            // resolution a step, late frames from the CPU are only reported.
+                            let adaptive_ok = self.screen == Screen::Playing
+                                && self.title.is_none()
+                                && self.focused
+                                && !self.pause
+                                && !self.settings.horizon.taa
+                                && self.extras.upscaler.is_none();
+                            if !adaptive_ok {
+                                if self.extras.adaptive.reset() {
+                                    r.set_world_scale(self.settings.horizon.resolution_scale as f32 / 100.0);
+                                }
+                            } else if let Some(v) = self.extras.adaptive.record(
+                                ms(elapsed),
+                                ms(cpu),
+                                r.gpu_times.last().copied(),
+                            ) {
+                                if v.changed {
+                                    r.set_world_scale(
+                                        self.settings.horizon.resolution_scale as f32 / 100.0 * v.factor,
+                                    );
+                                }
+                                if v.changed || v.late_gpu + v.late_cpu >= 8 {
+                                    log::info!(
+                                        "Horizon: frame stability: resolution {}% of yours{}; of 60 frames {} late on the GPU, {} late on the CPU (cpu {:.1} ms, gpu {:.1} ms per frame){}",
+                                        (v.factor * 100.0).round(),
+                                        if v.changed { " (changed)" } else { "" },
+                                        v.late_gpu,
+                                        v.late_cpu,
+                                        v.avg_cpu_ms,
+                                        v.avg_gpu_ms,
+                                        if v.late_cpu > v.late_gpu {
+                                            ": the CPU is the bottleneck, lower resolution will not fix it"
+                                        } else {
+                                            ""
+                                        },
+                                    );
+                                }
+                            }
                             let render = r.last_encode;
                             self.frame_stats.record_phases([
                                 ms(updated - now),

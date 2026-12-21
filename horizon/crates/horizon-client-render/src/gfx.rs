@@ -3683,6 +3683,11 @@ impl Renderer {
         self.world_post.taa = taa;
         self.world_post.upscale = if taa { upscale.clamp(1.0, 4.0) } else { 1.0 };
     }
+    /// Changes only the world's resolution scale (the frame-rate stabiliser's step); the rest of the
+    /// world post-processing keeps what `set_world_post` last set.
+    pub fn set_world_scale(&mut self, scale: f32) {
+        self.world_post.scale = scale.clamp(0.25, 2.0);
+    }
     /// Sharpens the world after it is scaled to the screen, 0 to 1 (0: off).
     pub fn set_sharpness(&mut self, amount: f32) {
         self.world_post.set_sharpness(&self.device, amount);

@@ -106,9 +106,51 @@ class PrepareKeepAliveService : KeepAliveService() {
     override val body = R.string.keep_alive_prepare_body
 }
 
-/// Keeps the launcher's process (and the Spotify page inside it) alive while music plays in the background.
+/// Keeps the launcher's process (and the Spotify page inside it) alive while music plays in the background,
+/// and takes the play/pause/next/previous commands the game (another process) sends it.
 class SpotifyKeepAliveService : KeepAliveService() {
     override val notificationId = 3003
     override val title = R.string.keep_alive_spotify_title
     override val body = R.string.keep_alive_spotify_body
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        if (action != null) {
+            if (!com.wanderstest3.pojarush.ui.SpotifyPlayer.isRunning()) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            when (action) {
+                SpotifyBridge.PLAY_PAUSE -> com.wanderstest3.pojarush.ui.SpotifyPlayer.playPause()
+                SpotifyBridge.NEXT -> com.wanderstest3.pojarush.ui.SpotifyPlayer.next()
+                SpotifyBridge.PREVIOUS -> com.wanderstest3.pojarush.ui.SpotifyPlayer.previous()
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+}
+
+/// How the game process (":horizon") learns that Spotify is playing in the launcher's process and controls it.
+object SpotifyBridge {
+    const val PLAY_PAUSE = "com.wanderstest3.pojarush.spotify.PLAY_PAUSE"
+    const val NEXT = "com.wanderstest3.pojarush.spotify.NEXT"
+    const val PREVIOUS = "com.wanderstest3.pojarush.spotify.PREVIOUS"
+
+    private fun marker(context: Context) = java.io.File(context.filesDir, "spotify-on")
+
+    /// The launcher's process writes its pid while Spotify runs; a pid that is gone means a stale mark.
+    fun isOn(context: Context): Boolean = runCatching {
+        val pid = marker(context).readText().trim().toInt()
+        java.io.File("/proc/$pid").exists()
+    }.getOrDefault(false)
+
+    fun setOn(context: Context, on: Boolean) {
+        runCatching {
+            if (on) marker(context).writeText(android.os.Process.myPid().toString()) else marker(context).delete()
+        }
+    }
+
+    fun send(context: Context, action: String) {
+        runCatching { context.startService(Intent(context, SpotifyKeepAliveService::class.java).setAction(action)) }
+    }
 }

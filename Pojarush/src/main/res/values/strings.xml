@@ -559,4 +559,9 @@
     <string name="drivers_title">GPU drivers</string>
     <string name="drivers_gpu_info">Hardware: %1$s \u00B7 Vulkan: %2$s</string>
     <string name="drivers_system_only">Custom drivers only work on Qualcomm Adreno phones. On this GPU the game uses the system driver, which is the safe choice.</string>
+    <string name="fps_stabilizer_title">Frame rate</string>
+    <string name="fps_stabilizer">Stabilise at 60 FPS</string>
+    <string name="fps_stabilizer_desc">Caps the game at 60, uses the screen\'s 60 Hz mode and lowers the world\'s resolution a step while the GPU cannot keep up, raising it again when it can.</string>
+    <string name="fps_stabilizer_hint">Why it dropped from 60 to 30: with VSync, a frame a little late waits for the next screen refresh, so the rate falls in steps. If the log says the CPU is the bottleneck, lower the render and simulation distance instead.</string>
+    <string name="spotify_in_game_off">Open Spotify in the launcher (Music) before starting the game, and it plays here while you play. While it plays, the game\'s own music stays off.</string>
 </resources>

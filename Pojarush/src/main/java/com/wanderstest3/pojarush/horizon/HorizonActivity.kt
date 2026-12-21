@@ -139,15 +139,27 @@ class HorizonActivity : GameActivity() {
             var hz = screen?.refreshRate
             if (screen != null) {
                 val now = screen.mode
+                // Stabiliser on: the 60 Hz mode, so the game's 60 frames land one per refresh (on a 120 Hz mode a
+                // frame a little late falls to 40, then 30). Off: the fastest mode, as before.
+                val stable = settings.stabilizeFps
                 screen.supportedModes
                     .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
-                    .maxByOrNull { it.refreshRate }
+                    .let { modes ->
+                        if (stable) {
+                            modes.filter { it.refreshRate in 59f..61.5f }.maxByOrNull { it.refreshRate }
+                                ?: modes.maxByOrNull { it.refreshRate }
+                        } else {
+                            modes.maxByOrNull { it.refreshRate }
+                        }
+                    }
                     ?.let { best ->
                         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
                         hz = best.refreshRate
                     }
             }
             hz?.takeIf { it >= 20f }?.let { Os.setenv("POJARUSH_REFRESH_RATE", it.toString(), true) }
+            // The engine's frame-rate stabiliser (lowers the world's resolution while the GPU is late).
+            if (settings.stabilizeFps) Os.setenv("POJARUSH_ADAPTIVE_FPS", "60", true) else Os.unsetenv("POJARUSH_ADAPTIVE_FPS")
         }
         Os.setenv("POJARUSH_BUILTIN_MODS", HorizonManager.builtinModsDir.absolutePath, true)
         Os.setenv("POJARUSH_MODS_DIR", HorizonManager.modsDir.absolutePath, true)

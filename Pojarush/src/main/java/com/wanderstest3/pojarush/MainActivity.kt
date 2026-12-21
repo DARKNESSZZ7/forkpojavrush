@@ -588,7 +588,15 @@ private fun PlayButton(modifier: Modifier) {
                         .onFailure { e -> Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
                         .getOrDefault(p)
                 }
-                withContext(Dispatchers.IO) { HorizonManager.play(context, current) }
+                withContext(Dispatchers.IO) {
+                    // Stabiliser on: the game never aims above 60 (see Performance > Frame rate).
+                    runCatching {
+                        if (ControlSettings(context).stabilizeFps && com.wanderstest3.pojarush.horizon.GamePerformance.optionsReady() &&
+                            com.wanderstest3.pojarush.horizon.GamePerformance.int(com.wanderstest3.pojarush.horizon.GamePerformance.MAX_FPS, 120) > 60
+                        ) com.wanderstest3.pojarush.horizon.GamePerformance.set(com.wanderstest3.pojarush.horizon.GamePerformance.MAX_FPS, 60)
+                    }
+                    HorizonManager.play(context, current)
+                }
             }
         }
     ) {

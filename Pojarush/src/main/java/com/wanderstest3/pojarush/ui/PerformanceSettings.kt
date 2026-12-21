@@ -36,6 +36,19 @@ fun PerformanceSettings() {
         version++
     }
 
+    val controls = remember { com.wanderstest3.pojarush.controls.ControlSettings(context) }
+    var stabilize by remember { androidx.compose.runtime.mutableStateOf(controls.stabilizeFps) }
+    PojarushCard {
+        CardTitle(stringResource(R.string.fps_stabilizer_title))
+        SettingSwitch(stringResource(R.string.fps_stabilizer), stabilize, stringResource(R.string.fps_stabilizer_desc)) {
+            stabilize = it
+            controls.stabilizeFps = it
+            // The cap is what keeps the phone cool enough to hold 60.
+            if (it && ready && Perf.int(Perf.MAX_FPS, 120) > 60) changed(Perf.MAX_FPS, 60)
+        }
+        Hint(stringResource(R.string.fps_stabilizer_hint))
+    }
+
     PojarushCard {
         CardTitle(stringResource(R.string.perf_title))
         Hint(stringResource(R.string.perf_desc))

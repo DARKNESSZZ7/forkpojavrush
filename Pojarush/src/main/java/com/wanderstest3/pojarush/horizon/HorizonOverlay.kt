@@ -281,6 +281,18 @@ class HorizonOverlay(private val activity: HorizonActivity) : FrameLayout(activi
         var enabled by remember { mutableStateOf(settings.gameMusic) }
         var paused by remember { mutableStateOf(music.paused) }
         var shuffle by remember { mutableStateOf(settings.musicShuffle) }
+        // Spotify runs in the launcher's process; these buttons only send it commands.
+        val spotifyOn = com.wanderstest3.pojarush.SpotifyBridge.isOn(activity)
+        Text(stringResource(R.string.spotify_title), style = MaterialTheme.typography.titleSmall)
+        if (spotifyOn) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickChip("\u23EE") { com.wanderstest3.pojarush.SpotifyBridge.send(activity, com.wanderstest3.pojarush.SpotifyBridge.PREVIOUS) }
+                QuickChip("\u23EF") { com.wanderstest3.pojarush.SpotifyBridge.send(activity, com.wanderstest3.pojarush.SpotifyBridge.PLAY_PAUSE) }
+                QuickChip("\u23ED") { com.wanderstest3.pojarush.SpotifyBridge.send(activity, com.wanderstest3.pojarush.SpotifyBridge.NEXT) }
+            }
+        } else {
+            Text(stringResource(R.string.spotify_in_game_off), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (!music.available) {
             Text(stringResource(R.string.game_music_none), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

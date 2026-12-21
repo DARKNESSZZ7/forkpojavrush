@@ -36,7 +36,8 @@ class GameMusic(private val context: Context) {
     }
 
     fun refresh() {
-        if (!settings.gameMusic || !available) {
+        // The launcher's Spotify is the music then: two tracks at once is not what anyone wants.
+        if (!settings.gameMusic || !available || com.wanderstest3.pojarush.SpotifyBridge.isOn(context)) {
             player.stop()
             player.release()
             return

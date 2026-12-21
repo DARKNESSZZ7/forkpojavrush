@@ -558,4 +558,9 @@
     <string name="drivers_title">Drivers de GPU</string>
     <string name="drivers_gpu_info">Hardware: %1$s \u00B7 Vulkan: %2$s</string>
     <string name="drivers_system_only">Drivers personalizados só funcionam em celulares Qualcomm Adreno. Nesta GPU o jogo usa o driver do sistema, que é a escolha segura.</string>
+    <string name="fps_stabilizer_title">Taxa de quadros</string>
+    <string name="fps_stabilizer">Estabilizar em 60 FPS</string>
+    <string name="fps_stabilizer_desc">Limita o jogo a 60, usa o modo de 60 Hz da tela e baixa um degrau a resolução do mundo enquanto a GPU não dá conta, subindo de novo quando der.</string>
+    <string name="fps_stabilizer_hint">Por que cai de 60 para 30: com VSync, um quadro um pouco atrasado espera a próxima atualização da tela, então a taxa cai em degraus. Se o log disser que o gargalo é a CPU, baixe a distância de renderização e de simulação.</string>
+    <string name="spotify_in_game_off">Abra o Spotify no launcher (Música) antes de iniciar o jogo, e ele toca aqui enquanto você joga. Enquanto ele toca, a música do próprio jogo fica desligada.</string>
 </resources>

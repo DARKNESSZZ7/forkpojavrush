@@ -28,6 +28,8 @@ pub(super) struct ExtrasState {
     reconnect: Tracker,
     /// The mod upscaler the renderer was last set up with (`render.set-upscaler`).
     pub(super) upscaler: Option<super::mod_input::ModUpscaler>,
+    /// The frame-rate stabiliser (`POJARUSH_ADAPTIVE_FPS`): a share of the player's resolution.
+    pub(super) adaptive: super::adaptive::AdaptiveScale,
 }
 /// CPU time the minimap's tiles may take per frame.
 const MINIMAP_BUDGET: Duration = Duration::from_micros(300);
