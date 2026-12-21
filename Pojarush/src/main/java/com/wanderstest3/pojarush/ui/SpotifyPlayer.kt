@@ -204,9 +204,9 @@ fun SpotifyCard() {
         }
     }
     if (open) {
-        val close = {
+        val close: () -> Unit = {
             open = false
-            activity?.let { SpotifyPlayer.park(it) }
+            if (activity != null) SpotifyPlayer.park(activity)
         }
         Dialog(
             onDismissRequest = close,
