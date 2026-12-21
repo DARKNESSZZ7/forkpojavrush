@@ -43,6 +43,9 @@ fun SkinViewer(data: SkinData, modifier: Modifier = Modifier, headOnly: Boolean 
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
+            // 30 updates a second are plenty for a turning model; on a 60/90 Hz screen this halves
+            // the redraws (and the CPU the software renderer spends) while the launcher is open.
+            if (now - last < 32_000_000L) continue
             val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.1f)
             last = now
             if (!headOnly) ticks += dt * 20f

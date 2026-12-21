@@ -104,6 +104,15 @@
                 android:value="Keeps the long Minecraft download and preparation running when the launcher is in the background" />
         </service>
 
+        <service
+            android:name=".SpotifyKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the Spotify web player playing music while the launcher is in the background" />
+        </service>
+
         <activity
             android:name=".horizon.HorizonActivity"
             android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|navigation|uiMode|density"

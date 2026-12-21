@@ -14,7 +14,48 @@ object CustomDriver {
     /// Separates the pieces of what a launch carries (directory and library name).
     private const val SEP = "\u001f"
 
-    private fun dir(context: Context) = File(context.filesDir, "vk-driver")
+    /// One folder per imported driver: vk-drivers/<id>/ holds its files, "library" and "label".
+    private fun root(context: Context) = File(context.filesDir, "vk-drivers")
+    private fun dir(context: Context, id: String) = File(root(context), id)
+    private fun activeId(context: Context) = com.wanderstest3.pojarush.controls.ControlSettings(context).customDriverId
+
+    /// A driver in the library.
+    data class Entry(val id: String, val label: String)
+
+    /// The earlier single-driver layout (vk-driver/) becomes the first entry of the library.
+    private fun migrate(context: Context) {
+        val old = File(context.filesDir, "vk-driver")
+        if (!old.isDirectory) return
+        root(context).mkdirs()
+        val target = dir(context, "d0")
+        if (!target.exists() && old.renameTo(target)) {
+            val settings = com.wanderstest3.pojarush.controls.ControlSettings(context)
+            if (settings.customDriverId.isEmpty()) settings.customDriverId = "d0"
+        } else {
+            old.deleteRecursively()
+        }
+    }
+
+    /// Every valid driver in the library, oldest first.
+    fun list(context: Context): List<Entry> {
+        migrate(context)
+        return root(context).listFiles { f -> f.isDirectory }.orEmpty()
+            .sortedBy { it.name.removePrefix("d").toLongOrNull() ?: 0L }
+            .mapNotNull { d ->
+                val label = runCatching { File(d, "label").readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+                val lib = runCatching { File(d, "library").readText().trim() }.getOrNull()
+                if (label != null && !lib.isNullOrEmpty() && File(d, lib).isFile) Entry(d.name, label) else null
+            }
+    }
+
+    /// Chooses which driver a launch uses.
+    fun select(context: Context, id: String) {
+        com.wanderstest3.pojarush.controls.ControlSettings(context).customDriverId = id
+        clearDisabled(context)
+    }
+
+    /// The selected driver, or null when none is (or the selected one is gone).
+    fun active(context: Context): Entry? = list(context).firstOrNull { it.id == activeId(context) }
     private fun disabledFlag(context: Context) = File(context.filesDir, "vk-driver-disabled")
 
     /// Qualcomm phones are the Adreno ones; "qcom" is what their board reports as hardware.
@@ -26,12 +67,11 @@ object CustomDriver {
             File(context.applicationInfo.nativeLibraryDir, "libpojadreno.so").exists()
 
     /// The imported driver's name for display, or null when none is imported.
-    fun label(context: Context): String? =
-        runCatching { File(dir(context), "label").readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+    fun label(context: Context): String? = active(context)?.label
 
-    private fun libraryName(context: Context): String? =
-        runCatching { File(dir(context), "library").readText().trim() }.getOrNull()
-            ?.takeIf { it.isNotEmpty() && File(dir(context), it).isFile }
+    private fun libraryName(context: Context, id: String): String? =
+        runCatching { File(dir(context, id), "library").readText().trim() }.getOrNull()
+            ?.takeIf { it.isNotEmpty() && File(dir(context, id), it).isFile }
 
     /// True when a launch crashed with the driver and it was switched off (the player can turn it on again).
     fun wasDisabled(context: Context): Boolean = disabledFlag(context).exists()
@@ -45,9 +85,9 @@ object CustomDriver {
     }
 
     /// Imports a driver package: a zip with the driver library and, usually, a meta.json naming it
-    /// (the layout Turnip builds are shared in), or the driver's .so alone. Replaces any earlier one.
-    /// Returns the driver's name.
-    fun import(context: Context, uri: Uri): String {
+    /// (the layout Turnip builds are shared in), or the driver's .so alone.
+    /// Adds it to the library, selects it, and returns the new entry.
+    fun import(context: Context, uri: Uri): Entry {
         val staging = File(context.filesDir, "vk-driver-new")
         staging.deleteRecursively()
         staging.mkdirs()
@@ -84,26 +124,33 @@ object CustomDriver {
             val label = meta?.optString("name")?.takeIf { it.isNotEmpty() } ?: library
             File(staging, "library").writeText(library)
             File(staging, "label").writeText(label)
-            val target = dir(context)
-            target.deleteRecursively()
-            if (!staging.renameTo(target)) error("cannot store the driver")
-            clearDisabled(context)
-            return label
+            migrate(context)
+            root(context).mkdirs()
+            val id = "d" + System.currentTimeMillis()
+            if (!staging.renameTo(dir(context, id))) error("cannot store the driver")
+            select(context, id)
+            return Entry(id, label)
         } finally {
             staging.deleteRecursively()
         }
     }
 
-    fun remove(context: Context) {
-        dir(context).deleteRecursively()
+    fun remove(context: Context, id: String) {
+        dir(context, id).deleteRecursively()
+        val settings = com.wanderstest3.pojarush.controls.ControlSettings(context)
+        if (settings.customDriverId == id) {
+            settings.customDriverId = ""
+            settings.customDriver = false
+        }
     }
 
     /// What a launch carries for the game: the driver's directory and library name, or "" when the
     /// game should use the system's driver (off, no driver, switched off after a crash, not Adreno).
     fun launchValue(context: Context, enabled: Boolean): String {
         if (!enabled || !supported(context) || wasDisabled(context)) return ""
-        val library = libraryName(context) ?: return ""
-        return dir(context).absolutePath + SEP + library
+        val id = active(context)?.id ?: return ""
+        val library = libraryName(context, id) ?: return ""
+        return dir(context, id).absolutePath + SEP + library
     }
 
     /// Hands a launch's driver to the native game as environment variables (HorizonActivity calls

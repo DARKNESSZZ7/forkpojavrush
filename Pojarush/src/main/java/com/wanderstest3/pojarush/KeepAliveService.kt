@@ -105,3 +105,10 @@ class PrepareKeepAliveService : KeepAliveService() {
     override val title = R.string.keep_alive_prepare_title
     override val body = R.string.keep_alive_prepare_body
 }
+
+/// Keeps the launcher's process (and the Spotify page inside it) alive while music plays in the background.
+class SpotifyKeepAliveService : KeepAliveService() {
+    override val notificationId = 3003
+    override val title = R.string.keep_alive_spotify_title
+    override val body = R.string.keep_alive_spotify_body
+}

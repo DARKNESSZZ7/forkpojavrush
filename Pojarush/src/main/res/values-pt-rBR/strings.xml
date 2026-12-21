@@ -553,4 +553,9 @@
     <string name="spotify_open">Abrir Spotify</string>
     <string name="spotify_close">Fechar</string>
     <string name="spotify_stop">Parar</string>
+    <string name="keep_alive_spotify_title">Spotify tocando</string>
+    <string name="keep_alive_spotify_body">A música continua tocando em segundo plano. Toque para abrir o launcher.</string>
+    <string name="drivers_title">Drivers de GPU</string>
+    <string name="drivers_gpu_info">Hardware: %1$s \u00B7 Vulkan: %2$s</string>
+    <string name="drivers_system_only">Drivers personalizados só funcionam em celulares Qualcomm Adreno. Nesta GPU o jogo usa o driver do sistema, que é a escolha segura.</string>
 </resources>

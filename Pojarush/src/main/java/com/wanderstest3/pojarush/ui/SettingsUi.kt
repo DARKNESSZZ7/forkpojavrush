@@ -533,32 +533,55 @@ fun GraphicsApiSettings(settings: ControlSettings) {
     }
 }
 
-/// Experimental custom Vulkan driver (Turnip) for Adreno phones. Nothing shows on other GPUs: the
-/// driver only works on Adreno, and on Mali, PowerVR and the rest it would crash the game.
+/// The driver library. Experimental custom Vulkan drivers (Turnip) load only on Adreno phones: on
+/// Mali, PowerVR and the rest one would crash the game, so there the card only reports what the
+/// phone has and the game keeps the system's driver.
 @Composable
 fun CustomDriverSettings(settings: ControlSettings) {
     val context = LocalContext.current
-    if (!remember { com.wanderstest3.pojarush.horizon.CustomDriver.supported(context) }) return
     val driver = com.wanderstest3.pojarush.horizon.CustomDriver
+    val supported = remember { driver.supported(context) }
+    if (!supported) {
+        PojarushCard {
+            CardTitle(stringResource(R.string.drivers_title))
+            Text(
+                stringResource(R.string.drivers_gpu_info, android.os.Build.HARDWARE, vulkanSupport(context) ?: "\u2014"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                stringResource(R.string.drivers_system_only),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
     var enabled by remember { mutableStateOf(settings.customDriver) }
-    var label by remember { mutableStateOf(driver.label(context)) }
+    var drivers by remember { mutableStateOf(driver.list(context)) }
+    var selected by remember { mutableStateOf(driver.active(context)?.id) }
     var disabled by remember { mutableStateOf(driver.wasDisabled(context)) }
     val failed = stringResource(R.string.custom_driver_import_failed, "%s")
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { driver.import(context, uri) }
-                .onSuccess { label = it; disabled = false }
+                .onSuccess { drivers = driver.list(context); selected = it.id; disabled = false }
                 .onFailure { Toast.makeText(context, failed.replace("%s", it.message.orEmpty()), Toast.LENGTH_LONG).show() }
         }
     }
     PojarushCard {
-        CardTitle(stringResource(R.string.custom_driver_title))
+        CardTitle(stringResource(R.string.drivers_title))
+        Text(
+            stringResource(R.string.drivers_gpu_info, android.os.Build.HARDWARE, vulkanSupport(context) ?: "\u2014"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
         SettingSwitch(
             stringResource(R.string.custom_driver_use),
-            enabled && label != null,
+            enabled && selected != null,
             stringResource(R.string.custom_driver_desc),
         ) {
-            if (it && label == null) {
+            if (it && selected == null) {
                 Toast.makeText(context, R.string.custom_driver_none, Toast.LENGTH_LONG).show()
             } else {
                 enabled = it
@@ -566,11 +589,32 @@ fun CustomDriverSettings(settings: ControlSettings) {
                 if (it) { driver.clearDisabled(context); disabled = false }
             }
         }
-        Text(
-            label?.let { stringResource(R.string.custom_driver_current, it) } ?: stringResource(R.string.custom_driver_none),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        if (drivers.isEmpty()) {
+            Text(
+                stringResource(R.string.custom_driver_none),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        drivers.forEach { entry ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                androidx.compose.material3.RadioButton(
+                    selected = selected == entry.id,
+                    onClick = { driver.select(context, entry.id); selected = entry.id; disabled = false },
+                )
+                Text(entry.label, modifier = Modifier.weight(1f), maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.material3.TextButton(onClick = {
+                    driver.remove(context, entry.id)
+                    drivers = driver.list(context)
+                    selected = driver.active(context)?.id
+                    if (selected == null) enabled = false
+                }) { Text("\u2715") }
+            }
+        }
         if (disabled) {
             Text(
                 stringResource(R.string.custom_driver_crashed),
@@ -578,17 +622,7 @@ fun CustomDriverSettings(settings: ControlSettings) {
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.custom_driver_import)) }
-            if (label != null) {
-                OutlinedButton(onClick = {
-                    driver.remove(context)
-                    label = null
-                    enabled = false
-                    settings.customDriver = false
-                }) { Text(stringResource(R.string.custom_driver_remove)) }
-            }
-        }
+        Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.custom_driver_import)) }
         Hint(stringResource(R.string.custom_driver_hint))
     }
 }

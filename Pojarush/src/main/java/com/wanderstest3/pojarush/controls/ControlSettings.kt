@@ -75,6 +75,10 @@ class ControlSettings(context: Context) {
     var customDriver: Boolean
         get() = prefs.getBoolean("custom_driver", false)
         set(v) = prefs.edit().putBoolean("custom_driver", v).apply()
+    /// Which of the imported drivers is selected ("" = none).
+    var customDriverId: String
+        get() = prefs.getString("custom_driver_id", "") ?: ""
+        set(v) = prefs.edit().putString("custom_driver_id", v).apply()
     var cursorCenter: Boolean
         get() = prefs.getBoolean("cursor_center", false)
         set(v) = prefs.edit().putBoolean("cursor_center", v).apply()
