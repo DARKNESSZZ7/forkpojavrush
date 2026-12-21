@@ -10,6 +10,7 @@ use std::{
     sync::{
         Arc, Condvar, Mutex,
         atomic::{AtomicI64, Ordering},
+        mpsc::{Sender, channel},
     },
     time::{Duration, Instant},
 };
@@ -170,6 +171,12 @@ pub struct Counters {
 pub struct ConnReader {
     stream: Stream,
     buffer: Vec<u8>,
+    /// Bytes at the front of `buffer` that already went out as packets. They are dropped in
+    /// one move once they are a good part of the buffer, not once per packet: a burst of
+    /// chunk data holds hundreds of packets, and moving what is left for each is quadratic.
+    consumed: usize,
+    /// What one read fills, kept between reads instead of cleared for each.
+    chunk: Box<[u8]>,
     decrypt: Option<Cfb8>,
     pub threshold: Option<usize>,
     pub counters: Arc<Counters>,
@@ -187,6 +194,8 @@ pub struct ConnWriter {
     encrypt: Option<Cfb8>,
     pub threshold: Option<usize>,
     counters: Arc<Counters>,
+    /// Frames for the writer thread ([`ConnWriter::run_in_background`]), once there is one.
+    outbox: Option<Sender<Vec<u8>>>,
 }
 /// `InetAddress.getByName` under Java's default `java.net.preferIPv6Addresses=false`: IPv4
 /// addresses first, whatever order the system resolver gives (macOS lists IPv6 first). Vanilla
@@ -198,6 +207,11 @@ fn ipv4_first(mut addrs: Vec<SocketAddr>) -> Vec<SocketAddr> {
 /// RFC 8305's connection attempt delay: how long an address has alone before the next
 /// one is tried beside it.
 const ATTEMPT_DELAY: Duration = Duration::from_millis(250);
+/// How much one read asks the socket for: a burst of chunk data arrives in a few reads, not in
+/// dozens of 16 KiB ones.
+const READ_CHUNK: usize = 64 * 1024;
+/// The most the writer thread joins into one write.
+const WRITE_BATCH: usize = 64 * 1024;
 /// Both halves before the split.
 pub struct Connection {
     pub reader: ConnReader,
@@ -281,6 +295,8 @@ impl Connection {
             reader: ConnReader {
                 stream,
                 buffer: Vec::new(),
+                consumed: 0,
+                chunk: vec![0u8; READ_CHUNK].into_boxed_slice(),
                 decrypt: None,
                 threshold: None,
                 counters: counters.clone(),
@@ -290,6 +306,7 @@ impl Connection {
                 encrypt: None,
                 threshold: None,
                 counters,
+                outbox: None,
             },
         })
     }
@@ -307,6 +324,7 @@ impl Connection {
     pub fn enable_encryption(&mut self, secret: &[u8; 16]) {
         let mut decrypt = Cfb8::new(secret, secret);
         // Bytes already read past the last packet were sent encrypted.
+        self.reader.compact();
         decrypt.decrypt(&mut self.reader.buffer);
         self.reader.decrypt = Some(decrypt);
         self.writer.encrypt = Some(Cfb8::new(secret, secret));
@@ -325,7 +343,14 @@ impl ConnReader {
     /// Block until a whole packet arrives: (id, payload).
     pub fn recv(&mut self) -> Result<(i32, Vec<u8>)> {
         loop {
-            if let Some(frame) = frame::split(&mut self.buffer)? {
+            if let Some((start, len)) = frame::next_frame(&self.buffer[self.consumed..])? {
+                let from = self.consumed + start;
+                let frame = self.buffer[from..from + len].to_vec();
+                self.consumed = from + len;
+                if self.consumed == self.buffer.len() {
+                    self.buffer.clear();
+                    self.consumed = 0;
+                }
                 let body = frame::decompress(frame, self.threshold)?;
                 if body.is_empty() {
                     // A frame with no packet in it. Vanilla's PacketDecoder
@@ -340,8 +365,12 @@ impl ConnReader {
                 self.counters.received.fetch_add(1, Ordering::Relaxed);
                 return Ok((id, body[start..].to_vec()));
             }
-            let mut chunk = [0u8; 16384];
-            let n = match self.stream.read(&mut chunk) {
+            // What is left of a half-read frame moves to the front before more is added, so
+            // the buffer never holds more than one read of consumed bytes.
+            if self.consumed > 0 {
+                self.compact();
+            }
+            let n = match self.stream.read(&mut self.chunk) {
                 Ok(0) => return Err(Error::end_of_stream()),
                 Ok(n) => n,
                 // The read timeout passed: Windows reports TimedOut, Unix
@@ -359,11 +388,18 @@ impl ConnReader {
             self.counters
                 .bytes_in
                 .fetch_add(n as i64, Ordering::Relaxed);
-            let data = &mut chunk[..n];
+            let data = &mut self.chunk[..n];
             if let Some(c) = &mut self.decrypt {
                 c.decrypt(data);
             }
             self.buffer.extend_from_slice(data);
+        }
+    }
+    /// Drop the bytes that went out as packets from the front of the buffer.
+    fn compact(&mut self) {
+        if self.consumed > 0 {
+            self.buffer.drain(..self.consumed);
+            self.consumed = 0;
         }
     }
     /// A [`Closer`] for this connection.
@@ -386,11 +422,52 @@ impl ConnWriter {
         if let Some(c) = &mut self.encrypt {
             c.encrypt(&mut framed);
         }
-        self.stream.write_all(&framed)?;
+        let len = framed.len() as i64;
+        match &self.outbox {
+            // The cipher advanced above, in the order of the calls, so the queue keeps the
+            // bytes in the order the server decrypts them.
+            Some(outbox) => outbox
+                .send(framed)
+                .map_err(|_| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?,
+            None => self.stream.write_all(&framed)?,
+        }
         self.counters.sent.fetch_add(1, Ordering::Relaxed);
-        self.counters
-            .bytes_out
-            .fetch_add(framed.len() as i64, Ordering::Relaxed);
+        self.counters.bytes_out.fetch_add(len, Ordering::Relaxed);
+        Ok(())
+    }
+    /// From here on the frames go to a thread that writes them to the socket, joining what
+    /// piled up into one write. A write on a socket that is not draining (a phone's radio
+    /// waking up or changing cell) blocks for as long as that lasts, and with it whoever sent:
+    /// the game thread, in the middle of a frame. Now it only queues. A write that fails ends
+    /// the connection, so the reader sees it close. Memory connections never block: they stay
+    /// as they are.
+    pub fn run_in_background(&mut self) -> Result<()> {
+        if self.outbox.is_some() || !matches!(self.stream, Stream::Tcp(_)) {
+            return Ok(());
+        }
+        let mut stream = self.stream.try_clone()?;
+        let (outbox, queue) = channel::<Vec<u8>>();
+        std::thread::Builder::new()
+            .name("horizon-net-write".into())
+            .spawn(move || {
+                let mut batch = Vec::with_capacity(WRITE_BATCH);
+                // Ends when the writer is dropped and the queue is empty.
+                while let Ok(first) = queue.recv() {
+                    batch.clear();
+                    batch.extend_from_slice(&first);
+                    while batch.len() < WRITE_BATCH {
+                        match queue.try_recv() {
+                            Ok(next) => batch.extend_from_slice(&next),
+                            Err(_) => break,
+                        }
+                    }
+                    if stream.write_all(&batch).is_err() {
+                        stream.shutdown();
+                        break;
+                    }
+                }
+            })?;
+        self.outbox = Some(outbox);
         Ok(())
     }
     pub fn shutdown(&self) {
@@ -483,6 +560,73 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
+    }
+
+    /// A client and a server connection over loopback.
+    fn loopback_pair() -> (Connection, Connection) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = Connection::connect_addresses("test", vec![addr], Duration::from_secs(5))
+            .unwrap();
+        let (accepted, _) = listener.accept().unwrap();
+        (client, Connection::from_stream(accepted).unwrap())
+    }
+
+    #[test]
+    fn a_burst_of_frames_is_read_in_order_and_whole() {
+        let (mut client, mut server) = loopback_pair();
+        let sender = std::thread::spawn(move || {
+            // Bodies of different sizes, some larger than one read, back to back.
+            for i in 0..600u32 {
+                let mut body = vec![0u8]; // packet id 0
+                body.extend(std::iter::repeat_n((i % 251) as u8, (i as usize * 37) % 9000));
+                server.send(&body).unwrap();
+            }
+        });
+        for i in 0..600u32 {
+            let (id, payload) = client.recv().unwrap();
+            assert_eq!(id, 0);
+            assert_eq!(payload.len(), (i as usize * 37) % 9000, "packet {i}");
+            assert!(payload.iter().all(|&b| b == (i % 251) as u8), "packet {i}");
+        }
+        sender.join().unwrap();
+    }
+
+    #[test]
+    fn the_writer_thread_keeps_order_through_encryption_and_compression() {
+        let (mut client, mut server) = loopback_pair();
+        let secret = [7u8; 16];
+        for c in [&mut client, &mut server] {
+            c.set_compression(64);
+            c.enable_encryption(&secret);
+        }
+        client.writer.run_in_background().unwrap();
+        for i in 0..2000u32 {
+            let mut body = vec![5u8];
+            body.extend_from_slice(&i.to_be_bytes());
+            body.extend(std::iter::repeat_n(b'x', (i as usize) % 300));
+            client.send(&body).unwrap();
+        }
+        for i in 0..2000u32 {
+            let (id, payload) = server.recv().unwrap();
+            assert_eq!(id, 5);
+            assert_eq!(payload[..4], i.to_be_bytes(), "packet {i}");
+            assert_eq!(payload.len(), 4 + (i as usize) % 300);
+        }
+        assert_eq!(client.writer.counters.sent.load(Ordering::Relaxed), 2000);
+    }
+
+    #[test]
+    fn a_stalled_peer_does_not_block_the_sender() {
+        let (mut client, _server) = loopback_pair();
+        client.writer.run_in_background().unwrap();
+        // The server never reads: the kernel's buffers fill and a direct write would block.
+        let body = vec![1u8; 60_000];
+        let start = Instant::now();
+        for _ in 0..400 {
+            client.send(&body).unwrap();
+        }
+        assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
     }
 
     #[test]

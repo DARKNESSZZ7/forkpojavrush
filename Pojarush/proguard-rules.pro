@@ -14,3 +14,7 @@
 -dontwarn org.openjsse.**
 -dontwarn com.google.re2j.**
 -dontwarn javax.annotation.**
+
+# WireGuard tunnel (the VPN): its native library calls back into these classes by name.
+-keep class com.wireguard.** { *; }
+-dontwarn com.wireguard.**

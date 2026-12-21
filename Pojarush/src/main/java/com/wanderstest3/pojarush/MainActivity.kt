@@ -316,6 +316,7 @@ private fun PojarushScreen() {
                             }
                             Section.Others -> {
                                 val settings = remember { ControlSettings(context) }
+                                com.wanderstest3.pojarush.ui.VpnSettings()
                                 com.wanderstest3.pojarush.ui.ExtrasSettings(settings)
                                 com.wanderstest3.pojarush.ui.LauncherIdCard()
                             }
@@ -588,6 +589,8 @@ private fun PlayButton(modifier: Modifier) {
                         .onFailure { e -> Toast.makeText(context, e.message, Toast.LENGTH_LONG).show() }
                         .getOrDefault(p)
                 }
+                // The VPN, when asked for, is up before the game connects to anything.
+                runCatching { com.wanderstest3.pojarush.VpnManager.connectForPlay(context) }
                 withContext(Dispatchers.IO) { HorizonManager.play(context, current) }
             }
         }

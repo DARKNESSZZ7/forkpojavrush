@@ -763,6 +763,9 @@ fn configure(
                 w.send(&cfg::Serverbound::FinishConfiguration(Empty).encode())
                     .map_err(|e| connection_lost(e, lang))?;
                 configuring.store(false, Ordering::Relaxed);
+                // Play begins: from here the game thread sends movement every tick, and it
+                // must never wait on the socket (see `ConnWriter::run_in_background`).
+                let _ = w.run_in_background();
                 return Ok(registries);
             }
             _ => {}

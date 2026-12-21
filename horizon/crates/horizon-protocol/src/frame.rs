@@ -55,9 +55,10 @@ pub fn prefixed(contents: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Split one complete frame off the front of `buffer`, if available.
-/// Returns the frame contents (without the length prefix).
-pub fn split(buffer: &mut Vec<u8>) -> Result<Option<Vec<u8>>> {
+/// Where the first complete frame in `buffer` lies, as (offset of its contents, length of its
+/// contents), without taking it out: the caller advances past `offset + length`, so a burst of
+/// frames costs one pass over the bytes instead of a move of everything left for each frame.
+pub fn next_frame(buffer: &[u8]) -> Result<Option<(usize, usize)>> {
     let mut len = 0usize;
     for i in 0..3 {
         let Some(&b) = buffer.get(i) else {
@@ -74,12 +75,21 @@ pub fn split(buffer: &mut Vec<u8>) -> Result<Option<Vec<u8>>> {
             if buffer.len() < start + len {
                 return Ok(None);
             }
-            let frame = buffer[start..start + len].to_vec();
-            buffer.drain(..start + len);
-            return Ok(Some(frame));
+            return Ok(Some((start, len)));
         }
     }
     Err(Error::new("length wider than 21 bits"))
+}
+
+/// Split one complete frame off the front of `buffer`, if available.
+/// Returns the frame contents (without the length prefix).
+pub fn split(buffer: &mut Vec<u8>) -> Result<Option<Vec<u8>>> {
+    let Some((start, len)) = next_frame(buffer)? else {
+        return Ok(None);
+    };
+    let frame = buffer[start..start + len].to_vec();
+    buffer.drain(..start + len);
+    Ok(Some(frame))
 }
 
 /// Undo compression on a frame, giving the packet body (id + payload).
