@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -47,9 +46,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.produceState
 import com.wanderstest3.pojarush.R
 import com.wanderstest3.pojarush.horizon.HorizonManager
 import kotlinx.coroutines.Dispatchers
@@ -188,7 +188,12 @@ fun BirthdayHost(onGift: () -> Unit) {
                 if (current != Birthday.Kind.Soon && image != null) {
                     Image(image, contentDescription = null, filterQuality = FilterQuality.None, modifier = Modifier.size(64.dp))
                 } else {
-                    Text(if (current == Birthday.Kind.Soon) "👀" else "🎂", fontSize = 44.sp)
+                    androidx.compose.material3.Icon(
+                        androidx.compose.ui.res.painterResource(if (current == Birthday.Kind.Soon) R.drawable.ic_px_eye else R.drawable.ic_px_cake),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(56.dp),
+                    )
                 }
                 when (current) {
                     Birthday.Kind.Soon -> {
@@ -217,53 +222,93 @@ fun BirthdayHost(onGift: () -> Unit) {
     }
 }
 
-private data class Credit(val name: String, val by: String, val license: String)
-
-private val Credits = listOf(
-    Credit("Horizon", "Ludovic Marie and the Horizon contributors", "MIT"),
-    Credit("Horizon wasm mod runtime", "Horizon contributors", "LGPL-3.0-or-later"),
-    Credit("wgpu-hal, naga", "gfx-rs developers", "MIT / Apache-2.0"),
-    Credit("AMD FidelityFX SDK (optical flow)", "Advanced Micro Devices, Inc.", "MIT"),
-    Credit("Pixelify Sans", "The Pixelify Sans Project Authors", "SIL OFL 1.1"),
-    Credit("Pixelarticons", "Gerrit Halfmann", "MIT"),
-    Credit("OpenJDK 25 (Java runtime from Zalith Launcher 2)", "OpenJDK contributors", "GPL-2.0 with Classpath Exception"),
-    Credit("AndroidX, Jetpack Compose, Material 3, GameActivity", "The Android Open Source Project", "Apache-2.0"),
-    Credit("Kotlin, kotlinx.coroutines", "JetBrains", "Apache-2.0"),
-    Credit("OkHttp", "Square, Inc.", "Apache-2.0"),
-    Credit("Apache Commons Compress", "The Apache Software Foundation", "Apache-2.0"),
-    Credit("XZ for Java", "Lasse Collin and contributors", "0BSD"),
-)
+/** The creator's skin, shipped with the launcher (Wanders_Test3's own). */
+private fun creatorSkin(context: Context): com.wanderstest3.pojarush.SkinData? = runCatching {
+    context.assets.open("creator_skin.png").use { input ->
+        BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inScaled = false })
+    }?.let { com.wanderstest3.pojarush.SkinData(it, null, false) }
+}.getOrNull()
 
 @Composable
 fun InfoDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    AlertDialog(
+    val creator = remember { creatorSkin(context) }
+    val scroll = rememberScrollState()
+    PojarushAlert(
         onDismissRequest = onDismiss,
         modifier = WideDialog,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         title = { Text(stringResource(R.string.info_title)) },
         text = {
-            Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Pojarush_Test3 v" + com.wanderstest3.pojarush.BuildConfig.VERSION_NAME.substringBefore('-'), fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.info_author))
-                Text(stringResource(R.string.info_website), fontWeight = FontWeight.Bold)
-                Text(
-                    Birthday.SITE,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth().clickable { openSite(context) }.padding(vertical = 4.dp),
-                )
-                HorizontalDivider()
-                Text(stringResource(R.string.info_credits), fontWeight = FontWeight.Bold)
-                for (c in Credits) {
-                    Column {
-                        Text(c.name, fontWeight = FontWeight.Medium)
-                        Text("${c.by} · ${c.license}", style = MaterialTheme.typography.bodySmall)
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (creator != null) {
+                    // The creator watches what is being read: the head turns to the text and
+                    // follows the scroll, from the top lines down to the last ones.
+                    SkinViewer(
+                        creator,
+                        Modifier.size(width = 110.dp, height = 220.dp).align(Alignment.CenterVertically),
+                        spin = false,
+                        crouches = true,
+                        startAngle = -32f,
+                        headYaw = -0.35f,
+                        headPitch = { -0.30f + if (scroll.maxValue > 0) scroll.value.toFloat() / scroll.maxValue * 0.75f else 0f },
+                    )
                 }
-                HorizontalDivider()
-                Text(stringResource(R.string.info_minecraft), style = MaterialTheme.typography.bodySmall)
+                Column(Modifier.weight(1f).heightIn(max = 300.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Pojarush v" + com.wanderstest3.pojarush.BuildConfig.VERSION_NAME.substringBefore('-'), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.info_author))
+                    Text(stringResource(R.string.info_website), fontWeight = FontWeight.Bold)
+                    Text(
+                        Birthday.SITE,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth().clickable { openSite(context) }.padding(vertical = 4.dp),
+                    )
+                    Licenses()
+                    // Horizon's license wants its notice wherever the launcher shows its own.
+                    Text(stringResource(R.string.third_party_licenses_desc), style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider()
+                    Text(stringResource(R.string.ownership), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.info_minecraft), style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.donation_close)) } },
+    )
+}
+
+/** The licenses of everything in the APK and of what the Java area downloads: a list of names, each with its text. */
+@Composable
+private fun Licenses() {
+    val context = LocalContext.current
+    var shown by remember { mutableStateOf(false) }
+    AreaButton(stringResource(R.string.third_party_licenses)) { shown = true }
+    if (!shown) return
+    var open by remember { mutableStateOf("") }
+    val names = remember { context.assets.list("licenses").orEmpty().sortedBy { it.lowercase() } }
+    val text by produceState(emptyList<String>(), open) {
+        value = emptyList()
+        if (open.isNotEmpty()) value = withContext(Dispatchers.IO) {
+            context.assets.open("licenses/$open").bufferedReader().use { it.readText() }.split(Regex("\\n\\s*\\n"))
+        }
+    }
+    PojarushAlert(
+        onDismissRequest = { shown = false },
+        modifier = WideDialog,
+        confirmButton = { TextButton(onClick = { shown = false }) { Text(stringResource(R.string.ok)) } },
+        title = { Text(stringResource(R.string.third_party_licenses)) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { Text(stringResource(R.string.third_party_licenses_desc)) }
+                names.forEach { name ->
+                    item(name) {
+                        Text(
+                            name.substringBeforeLast('.'), color = AccentText,
+                            modifier = Modifier.fillMaxWidth().clickable { open = if (open == name) "" else name }.padding(vertical = 4.dp),
+                        )
+                    }
+                    if (name == open) items(text.size) { Text(text[it], style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        },
     )
 }

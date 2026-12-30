@@ -233,6 +233,7 @@ pub use render_bindings::horizon::mods::render::{
     WorldPos, WorldShape, Zoom as ModZoom, CameraOffset as ModCameraOffset,
     Perspective as RenderPerspective,
 };
+use render_bindings::horizon::mods::render::DynamicLights as DynamicLightsWit;
 use render_bindings::horizon::mods::render::HandAnimations as HandAnimationsWit;
 /// Shapes in the world one mod may draw per list (`render.set-world-shapes`).
 pub const MAX_WORLD_SHAPES: usize = 8192;
@@ -285,6 +286,23 @@ pub struct HandAnimations {
     pub swing: f32,
     pub equip: f32,
 }
+/// How much of the Night Vision effect a mod asked for (`render.set-night-vision`), 0 to 1.
+pub static NIGHT_VISION: Mutex<f32> = Mutex::new(0.0);
+/// The dynamic lights a mod asked for (`render.set-dynamic-lights`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DynamicLights {
+    /// The time between two looks for lights; zero is every frame.
+    pub every: std::time::Duration,
+    pub most: usize,
+    pub strength: f32,
+    pub underwater: bool,
+    pub own: bool,
+    pub entities: bool,
+    pub items: bool,
+    pub fire: bool,
+}
+/// None leaves the dynamic lights to the game's own setting.
+pub static DYNAMIC_LIGHTS: Mutex<Option<DynamicLights>> = Mutex::new(None);
 /// The first-person arms' size a mod asked for (`render.set-hand-size`), 0.75 (the unchanged size) by default.
 pub static HAND_SIZE: Mutex<f32> = Mutex::new(0.75);
 /// `render.set-hand-offset`: where the first-person arms are moved, in blocks.
@@ -751,6 +769,8 @@ struct UiState {
     settings: Vec<UiWidget>,
     /// The widgets Shift + click resets (`ui.set-resets`).
     resets: Vec<u32>,
+    /// `ui.set-settings-see-through`: the settings page shows the world as it is.
+    see_through: bool,
     /// The calls since the last hook ended, for [`Output`].
     open: bool,
     close: bool,
@@ -922,6 +942,9 @@ impl Mods {
             };
             match Package::read(path) {
                 Err(e) => entry.status = Status::Failed(e),
+                Ok(package) if package.wasm.is_none() => {
+                    entry.status = Status::Failed(crate::manifest::UPSTREAM.to_owned());
+                }
                 Ok(package) => {
                     let on = enabled(&package.manifest.id);
                     entry.manifest = Some(package.manifest.clone());
@@ -1042,7 +1065,11 @@ impl Mods {
                 ),
             _ => folder.to_path_buf(),
         };
-        let data_dir = folder.join(crate::manifest::STORAGE_DIR).join(&m.id);
+        // Pojarush keeps every mod's data in its private storage, out of the game folder.
+        let data_dir = std::env::var_os("POJARUSH_MOD_DATA_DIR")
+            .filter(|v| !v.is_empty())
+            .map_or_else(|| folder.join(crate::manifest::STORAGE_DIR), PathBuf::from)
+            .join(&m.id);
         let state = State {
             name: m.name.clone(),
             id: m.id.clone(),
@@ -1858,35 +1885,12 @@ impl Mods {
             }
         }
     }
-    /// The running mods' HUD shapes (capability `render`), each mod's in
-    /// its own order, mods in load order.
-    pub fn hud_layers(&self) -> impl Iterator<Item = (f32, &[Shape])> {
-        self.entries
-            .iter()
-            .filter_map(|e| e.run.as_ref())
-            .map(|r| (r.store.data().hud_scale, r.store.data().shapes.as_slice()))
-    }
     /// Each running mod's HUD: (scale, shapes, drawn over everything).
     pub fn hud_layers_always(&self) -> impl Iterator<Item = (f32, &[Shape], bool)> {
-        self.hud_layers_without(&[])
-    }
-    /// [`Mods::hud_layers_always`] without the mods whose id is in `hidden`.
-    pub fn hud_layers_without<'a>(
-        &'a self,
-        hidden: &'a [&str],
-    ) -> impl Iterator<Item = (f32, &'a [Shape], bool)> + 'a {
-        self.entries
-            .iter()
-            .filter(move |e| {
-                e.manifest
-                    .as_ref()
-                    .is_none_or(|m| !hidden.contains(&m.id.as_str()))
-            })
-            .filter_map(|e| e.run.as_ref())
-            .map(|r| {
-                let d = r.store.data();
-                (d.hud_scale, d.shapes.as_slice(), d.hud_always)
-            })
+        self.entries.iter().filter_map(|e| e.run.as_ref()).map(|r| {
+            let d = r.store.data();
+            (d.hud_scale, d.shapes.as_slice(), d.hud_always)
+        })
     }
     /// The draggable HUD areas in GUI pixels (after the mod's scale), by mod index.
     pub fn hud_drag_areas(&self) -> Vec<(usize, [f32; 4])> {
@@ -1953,6 +1957,13 @@ impl Mods {
             .ui
             .screen
             .as_ref()
+    }
+    /// Whether mod `i`'s settings page lets the world show through (`ui.set-settings-see-through`).
+    pub fn settings_see_through(&self, i: usize) -> bool {
+        self.entries
+            .get(i)
+            .and_then(|e| e.run.as_ref())
+            .is_some_and(|r| r.store.data().ui.see_through)
     }
     /// The widgets `ui.set-settings` pushed: mod `i`'s page in
     /// Options > Mods. Empty while it has none.
@@ -2912,6 +2923,9 @@ const MINIMAP_SCALE: (f32, f32) = (0.5, 4.0);
 /// `set-upscaler`'s render scale in percent and its most pictures per frame.
 const UPSCALER_SCALE: (u32, u32) = (25, 100);
 const UPSCALER_FRAMES: u32 = 6;
+/// `set-upscaler`'s frame generation flags: entities from the drawn frame (0x100), and
+/// paused while the drawn frame rate is too low (0x200).
+const UPSCALER_FLAGS: u32 = 0x300;
 /// `set-far-terrain`'s distance in chunks, as the LOD Distance setting's.
 const FAR_TERRAIN_DISTANCE: (u32, u32) = (64, 1024);
 
@@ -3063,8 +3077,31 @@ impl render::Host for State {
     }
     fn set_hand_rotation(&mut self, pitch: f32, yaw: f32, roll: f32) {
         if let Ok(mut h) = HAND_ROTATION.lock() {
-            let c = |v: f32| if v.is_finite() { v.clamp(-60.0, 60.0) } else { 0.0 };
+            let c = |v: f32| if v.is_finite() { v.clamp(-90.0, 90.0) } else { 0.0 };
             *h = [c(pitch), c(yaw), c(roll)];
+        }
+    }
+    fn set_night_vision(&mut self, strength: f32) {
+        if let Ok(mut n) = NIGHT_VISION.lock() {
+            *n = if strength.is_finite() { strength.clamp(0.0, 1.0) } else { 0.0 };
+        }
+    }
+    fn set_dynamic_lights(&mut self, l: DynamicLightsWit) {
+        let every = match l.updates_per_second {
+            0 => std::time::Duration::ZERO,
+            n => std::time::Duration::from_secs(1) / n.min(60),
+        };
+        if let Ok(mut lights) = DYNAMIC_LIGHTS.lock() {
+            *lights = l.enabled.then(|| DynamicLights {
+                every,
+                most: l.most.clamp(1, 16) as usize,
+                strength: if l.strength.is_finite() { l.strength.clamp(0.1, 2.0) } else { 1.0 },
+                underwater: l.underwater,
+                own: l.player,
+                entities: l.entities,
+                items: l.items,
+                fire: l.fire,
+            });
         }
     }
     fn player_skin_slim(&mut self) -> bool {
@@ -3185,7 +3222,7 @@ impl render::Host for State {
             render_scale: u.render_scale.clamp(UPSCALER_SCALE.0, UPSCALER_SCALE.1),
             temporal: u.temporal,
             sharpness: if u.sharpness.is_finite() { u.sharpness.clamp(0.0, 1.0) } else { 0.0 },
-            frame_generation: u.frame_generation.min(UPSCALER_FRAMES),
+            frame_generation: (u.frame_generation & 0xFF).min(UPSCALER_FRAMES) | (u.frame_generation & UPSCALER_FLAGS),
         });
     }
     fn set_far_terrain(&mut self, far_terrain: Option<ModFarTerrain>) {
@@ -3358,6 +3395,9 @@ impl ui::Host for State {
     }
     fn set_resets(&mut self, ids: Vec<u32>) {
         self.ui.resets = ids.into_iter().take(WIDGETS * 2).collect();
+    }
+    fn set_settings_see_through(&mut self, see_through: bool) {
+        self.ui.see_through = see_through;
     }
     fn language(&mut self) -> String {
         horizon_client_core::lang::code()

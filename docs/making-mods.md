@@ -1,17 +1,34 @@
 # Making mods for Pojarush
 
-Fabric and NeoForge `.jar` files don't run in Horizon. Two kinds of mod run in the app:
+Fabric and NeoForge `.jar` files don't run in Horizon. These kinds of mod run in the app:
 
 | Kind | API | What it is | Where it runs |
 |---|---|---|---|
 | Content mod | `0.2` | Data and assets only: blocks, items, recipes, loot, tags, models, textures | 64 and 32 bits |
-| Code mod | `0.1` | Rust compiled to WebAssembly (`mod.wasm`), isolated in a sandbox | 64 bits only |
+| Pojarush code mod | `0.1` | Rust compiled to WebAssembly (`mod.wasm`), isolated in a sandbox | 64 bits only |
+| Horizon WebAssembly mod | `0.2`, `[wasm]` | Rust compiled to WebAssembly against Horizon's own mod API, such as the official Keystrokes | 64 bits only |
+| Horizon native mod | `0.2`, `[native]` | Rust source that Horizon compiles together with the game on a computer | 64 bits only, once compiled (below) |
 
-Native mods (`.hnmod`) are compiled together with the game on a PC and don't run in the app.
+This page is about the first two. Horizon's own API is in `horizon/docs/modding/`.
 
-Horizon's own wasm mods (`api = "0.2"` with a `[wasm]` section, such as the official Keystrokes) run on 64-bit
-phones through Horizon's wasm runtime, vendored in `horizon/vendor/horizon-wasm-mods`. Pojarush provides the HUD,
-key and settings hooks those mods use; a mod calling anything else stops that call without crashing the game.
+### Native mods
+
+A native mod runs from a copy compiled to WebAssembly from the same source, by the workflow below or on a 64-bit phone
+(`ModCompiler.kt`: Rust in a small Linux, downloaded once, and the mod API of the engine in the APK,
+`tools/mods/sdk-files.txt`). That works for
+mods that only use the API's hooks; one that changes the game's own functions (`[[native.mixin]]` and the other
+`[[native.*]]` tables, or `internals`) can't be compiled this way. `tools/mods/compile_mods.py` does it:
+
+- The **Compile mods** workflow (Actions, Run workflow) goes over Horizon's catalog and publishes the compiled copies,
+  each with its license and a link to its source, where the launcher's **Packs** page looks for them. It stops after
+  some five hours: run it again for the mods that are left. `url` compiles one that is in no catalog and leaves it as
+  the run's artifact.
+- The game refuses a WebAssembly mod made with a version of the mod API whose calls or data it changed since, so the
+  workflow compiles those of the catalog again too, from the source in their package.
+- On a computer: `python3 tools/mods/compile_mods.py one --engine horizon --tool <cargo-horizon-mod> --url <https://...hmod> --out built`.
+
+The old `.hnmod` packages (`horizon-native.json`) belong to an API no game reads any more. Picking one in the launcher
+looks up the mod's current version by its id.
 
 ## 1. Tools
 
@@ -24,7 +41,9 @@ cargo install --path crates/cargo-horizon-mod
 rustup target add wasm32-unknown-unknown
 ```
 
-The `wasm32-unknown-unknown` target is only needed for code mods.
+The `wasm32-unknown-unknown` target is only needed for code mods. `cargo horizon-mod` serves both APIs: with
+`--template code`, or in a project whose manifest says `api = "0.1"` (or `"0.3"`), it is Pojarush's tool
+(`crates/cargo-pojarush-mod`), and Horizon's otherwise.
 
 ## 2. Content mod
 
@@ -87,14 +106,8 @@ cargo horizon-mod new my-code --template code
 cd my-code
 ```
 
-In the generated `Cargo.toml`, point the SDK at this repository:
-
-```toml
-[dependencies]
-horizon-mod-sdk = { path = "../Pojarush_Test3/horizon/crates/horizon-mod-sdk" }
-```
-
-Then:
+The generated `Cargo.toml` takes the SDK from this repository; `--sdk-path horizon/crates/horizon-mod-sdk` takes it
+from a clone instead. Then:
 
 ```sh
 cargo horizon-mod build
@@ -179,10 +192,9 @@ API level 10 (capability `ui`): `ui::mods()` and `ui::open_mod_settings(id)` for
 `ui::shader_pack()`, `ui::set_shader_pack(name)`, `ui::open_shader_options()`, `ui::open_shader_packs()` and
 `ui::reload_shader_pack()` for shaders.
 
-Level 11: `ui::set_title_button(label)` puts a small mod icon next to the language and accessibility icons on the
-title screen and in the pause menu (the click reaches `ui_select` with id `0xFFFFFF00`); `ui::set_video_button(label)`
-puts a button at the top of Video Settings (id `0xFFFFFF01`); `ui::open_mod_list()` opens the game's Mod Menu screen
-(list on the left, details on the right).
+Level 11: `ui::open_mod_list()` opens the game's Mod Menu screen (list on the left, details on the right). Since
+Pojarush 3.0.0 `ui::set_title_button` and `ui::set_video_button` show nothing: the title screen and the pause menu have
+the game's own Mods button, and a mod's settings open from the Mod Menu.
 
 GeckoLib-style models (level 11, capability `render`): put the Bedrock geometry (`<name>.geo.json`, the format of
 GeckoLib and Blockbench), the animations (`<name>.animation.json`) and the PNG texture (up to 128x128) in the mod's
@@ -320,41 +332,68 @@ render::set_camera_offset(None);
 render::set_perspective(Perspective::FirstPerson);
 ```
 
+Light (level 31, capability `render`): `render::set_night_vision(1.0)` lights the world as the Night Vision effect does,
+from 0.0 to 1.0 and without the potion; like Fullbright, it is off on the servers of others. `render::set_dynamic_lights`
+sets what gives off light and how often it is looked for:
+
+```rust
+use horizon_mod_sdk::render::{self, DynamicLights};
+
+render::set_dynamic_lights(DynamicLights {
+    enabled: true,
+    updates_per_second: 30, // 0 is every frame
+    most: 16,
+    strength: 1.0,
+    underwater: true,
+    player: true,
+    entities: true,
+    items: true,
+    fire: true,
+});
+```
+
 Full examples in this repository:
 
-- `horizon/mods/pojarush-zoom`: its own key, the mouse wheel, zoom, a settings page and saved settings.
 - `horizon/mods/pojarush-autototem`: reads the inventory, puts a totem in the off hand when the last one is used and
   shows a totem counter above the XP level.
-- `horizon/mods/keystrokes-port`: a port of Horizon's official Keystrokes 3.0.1 (MIT) to the Pojarush API.
-- `horizon/mods/pojarush-fps`: text in Minecraft's font on the HUD, enlarged with `render::set_hud_scale` (a function
-  of Pojarush's Horizon), adjustable size and position and saved settings. With it installed, the launcher turns off
-  Horizon's own overlay.
-- `horizon/mods/pojarush-modmenu`: a Mod Menu like Fabric's (key M or the small icon on the title screen and in the
-  pause menu): a list with icon, name and description on the left, details, links and settings of the chosen mod on
-  the right.
-- `horizon/mods/pojarush-shaders`: Iris's shader shortcuts (O opens the packs, K toggles, R reloads) and the
-  "Shader Packs..." button in Video Settings, which opens the Iris-style packs screen.
 - `horizon/mods/acvcape`: a port of Acv Cape (Java, Bedrock and Dungeons II capes, favorites, No Cape). The capes'
   textures are not in the repository: `horizon/mods/acvcape/fetch-capes.sh ACV-Cape-Fabric-<version>.jar` copies them
   from the jar.
 - `horizon/mods/combat-hitboxes`: a port of Combat Hitboxes (Apache-2.0).
-- `horizon/mods/pojarush-firstperson`: your own body in first person (level 17), the vanilla hand optional, F6.
+- `horizon/mods/pr-punshi`: both arms in view, with their size, place and movement on a settings page.
+- `horizon/mods/pr-nightvision`: night vision with a key (G) and a settings page.
+- `horizon/mods/pr-dynamiclights`: what gives off light lights what is around it, with its update rate and its kinds.
 - `horizon/mods/pojarush-3dskinlayers`: an unofficial test port of 3D Skin Layers, by tr7zw (all credit to the
   original author; do not redistribute): the skin's second layer as 3D voxels.
-- `horizon/mods/pojarush-ggtu`: PR GGTU, the world drawn smaller and rebuilt at the screen's size, sharpened, with
-  generated frames between the drawn ones (level 25, `render::set_upscaler`).
 - `horizon/crates/horizon-mod-sdk/examples/`: `welcome`, `coords-hud`, `beacons`, `ruby-content`, `predator-missile`.
 - The full API contract: `horizon/crates/horizon-mod-sdk/wit/horizon.wit`.
+
+Made with the mod API of Horizon itself (`api = "0.2"`, `horizon/docs/modding/`), compiled to WebAssembly with
+`cargo horizon-mod build --wasm`. Their settings are a line each, their page, their key on Controls and their texts
+(`assets/<id>/lang/`) are the game's, and what they do with the world is the game's own code. The shared part is
+`horizon/mods/pojarush-lib`:
+
+- `horizon/mods/keystrokes-port`: a port of Horizon's official Keystrokes 3.0.1 (MIT): a HUD layer, the player's keys and
+  two settings.
+- `horizon/mods/crosshair-indicator`: what the crosshair is on, in a few lines.
+- `horizon/mods/pojarush-firstperson`: your own body in first person, a key (F6) and a setting.
+- `horizon/mods/pojarush-veinminer`: a server mod: breaks a tree or a vein as the player would, with a command and a file
+  for each player in the world's folder.
+- `horizon/mods/pojarush-voicechat`: no code, only the package that turns on the voice chat the game has
+  (`horizon/crates/horizon-voice-chat`, JKearnsl's, MIT): a mod gets no microphone and no sockets.
+
+The zoom, the FPS counter, the Mod Menu and the shader pack list were mods until 2.1.35. They are part of the game
+now (`horizon/crates/horizon-client-render/src/pojarush.rs`, `horizon/crates/horizon-client/src/game/pojarush/own.rs`),
+set in the graphics menu's Pojarush page; copies of those mods are not loaded.
 
 More mods, and how to publish your own: https://github.com/WandersTest3/Pojarush_Test3-Mods
 
 ## 4. Install and turn on
 
-1. Copy the `.hmod` to `Pojarush_Test3/horizon/game/horizon-mods/`, or use Packs > Mods > Import file, or install
-   it from the Pojarush Mods tab of the Packs page.
-2. Leave "Load mods at startup" on in the launcher.
-3. In the game, open Options > Mods and turn the mod on. It starts off, and the list shows what each one may do.
-4. Restart the game: blocks and items only load at startup.
+1. Install it from the Packs page (Mods > Download), or with Import, or copy the `.hmod` to
+   `Pojarush_Test3/horizon/game/mods/`.
+2. It is on from the start; the switch in Packs > Mods turns it off, and a touch on its row shows what it may do.
+3. Start the game again: mods only load at startup.
 
 A mod that doesn't load shows in red in the list, with the reason.
 

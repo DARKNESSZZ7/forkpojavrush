@@ -15,6 +15,7 @@ monuments, mansions, ...), and the fixed sites of REGRESSIONS.
 
 usage: test_chunk_generation_parity.py [--seeds N] [--per-structure K]
        [--filter REGEX] [--dimension overworld|the_nether|the_end] [--keep]
+       [--start-census]
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -39,6 +40,12 @@ SEEDS = [12345, -7046029254386353131, 987654321987, 4242, -1, 0x5DEECE66D, 20260
 # rectangle x0,z0,x1,z1 and label.
 REGRESSIONS = [
     (-1860902098141295193, 'the_nether', '-1,6,3,9', 'bastion_remnant across 20 chunks (#249)'),
+]
+# Focused structure-start census: 26.4's createStructures runs asynchronously, so
+# reading a chunk before its future joins silently drops otherwise valid starts.
+START_CENSUS = [
+    ('trial_chamber', (118, -303, 118, -303)),
+    ('origin', (-8, -8, 8, 8)),
 ]
 RESOURCES = lab.RESOURCES
 ORACLE = lab.ROOT / 'mods/horizon/src/test/java/dev/horizonlab/parity/VanillaChunkGenerationOracle.java'
@@ -66,14 +73,18 @@ class Oracle:
                                  'dev.horizonlab.parity.VanillaChunkGenerationOracle', *map(str, [args[0], out, *args[1:]])],
                                 capture_output=True, text=True, env=dict(os.environ))
         if result.returncode:
-            lines = [l for l in (result.stdout + result.stderr).splitlines() if 'Exception' in l or 'Caused' in l or '\tat ' in l]
-            raise SystemExit('oracle failed: ' + ' | '.join(lines[:10]))
+            output = (result.stdout + result.stderr).splitlines()
+            lines = [l for l in output if 'Exception' in l or 'Caused' in l or '\tat ' in l]
+            # A JVM that dies without an exception (killed for memory, no heap to reserve) has none of those lines:
+            # say how it ended and show its last output, or the failure reads as an empty message.
+            how = f'exit {result.returncode}' + (' (killed by signal %d)' % -result.returncode if result.returncode < 0 else '')
+            raise SystemExit(f'oracle failed ({how}): ' + ' | '.join(lines[:10] or output[-10:]))
 
 
 def rust_binary():
-    subprocess.run(['cargo', 'build', '--release', '-q', '-p', 'horizon-world', '--example', 'world_probe'], check=True, cwd=lab.ROOT)
+    subprocess.run(['cargo', 'build', '--profile', 'fast', '-q', '-p', 'horizon-world', '--example', 'world_probe'], check=True, cwd=lab.ROOT)
     metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--no-deps', '--format-version', '1'], cwd=lab.ROOT, text=True))
-    return Path(metadata['target_directory']) / 'release/examples/world_probe'
+    return Path(metadata['target_directory']) / 'fast/examples/world_probe'
 
 
 def run_rust(binary, out, seed, dimension, rects, scan=False):
@@ -282,6 +293,22 @@ def scan(oracle, binary, seed, dimension, radius):
     return starts
 
 
+def check_start_census(oracle, binary, seed=12345, dimension='overworld'):
+    for label, (x0, z0, x1, z1) in START_CENSUS:
+        vanilla_path = build_dir() / f'census-vanilla-{dimension}-{seed}-{label}.txt'
+        rust_path = build_dir() / f'census-rust-{dimension}-{seed}-{label}.txt'
+        oracle.run(vanilla_path, ['scan', seed, dimension, x0, z0, x1, z1])
+        run_rust(binary, rust_path, seed, dimension, [f'{x0},{z0},{x1},{z1}'], scan=True)
+        vanilla = sorted(line for line in vanilla_path.read_text().splitlines() if line.startswith('start '))
+        rust = sorted(line for line in rust_path.read_text().splitlines() if line.startswith('start '))
+        if vanilla != rust:
+            print(f'start census {label}: vanilla {len(vanilla)} starts, horizon {len(rust)} starts')
+            print('  vanilla:', *vanilla, sep='\n    ')
+            print('  horizon:', *rust, sep='\n    ')
+            raise SystemExit(1)
+        print(f'start census {label}: {len(vanilla)} starts match')
+
+
 def pick_structures(starts, per_kind, rng):
     by_kind = defaultdict(list)
     for s in starts:
@@ -311,11 +338,15 @@ def main():
     parser.add_argument('--phase', choices=['terrain', 'structures', 'full'], default='full', help='stop before features, or run structure pieces only')
     parser.add_argument('--terrain-only', action='store_true', help='skip the structure sites')
     parser.add_argument('--structures-only', action='store_true')
+    parser.add_argument('--start-census', action='store_true', help='only compare the focused structure-start census')
     args = parser.parse_args()
     os.environ['HORIZON_PHASE'] = args.phase
     dimensions = args.dimension or ['overworld', 'the_nether', 'the_end']
     oracle = Oracle()
     binary = rust_binary()
+    if args.start_census:
+        check_start_census(oracle, binary)
+        return
     names = state_names()
     build = build_dir()
     totals = Counter()
@@ -329,6 +360,15 @@ def main():
     for seed in seeds:
         rng = random.Random(seed)
         for dimension in dimensions:
+            if (
+                seed == 12345
+                and dimension == 'overworld'
+                and args.phase == 'full'
+                and not args.rect
+                and not args.terrain_only
+                and os.environ.get('HORIZON_NO_STRUCTURES') is None
+            ):
+                check_start_census(oracle, binary, seed, dimension)
             rects, labels = [], []
             if args.rect:
                 rects, labels = list(args.rect), [f'rect {r}' for r in args.rect]

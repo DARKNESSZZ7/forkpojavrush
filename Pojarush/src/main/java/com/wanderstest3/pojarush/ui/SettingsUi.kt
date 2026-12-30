@@ -1,13 +1,9 @@
 package com.wanderstest3.pojarush.ui
 
-import androidx.compose.ui.graphics.toArgb
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -32,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -76,19 +71,25 @@ fun LayoutSettings(settings: ControlSettings, onEdit: (() -> Unit)?, onChange: (
     }
     val exported = stringResource(R.string.controls_exported, "%s")
     var exportTarget by remember { mutableStateOf(com.wanderstest3.pojarush.controls.ExportTarget.POJARUSH) }
+    var exportImages by remember { mutableStateOf(false) }
     var pickingTarget by remember { mutableStateOf(false) }
-    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
+    fun onExported(uri: android.net.Uri?) {
+        uri ?: return
         val target = exportTarget
-        runCatching { ControlLayouts.export(context, selected, defaultName, uri, target) }
-            .onSuccess { Toast.makeText(context, exported.replace("%s", ControlLayouts.fileName(context, selected, defaultName, target)), Toast.LENGTH_SHORT).show() }
+        val images = exportImages
+        runCatching { ControlLayouts.export(context, selected, defaultName, uri, target, images) }
+            .onSuccess { Toast.makeText(context, exported.replace("%s", ControlLayouts.fileName(context, selected, defaultName, target, images)), Toast.LENGTH_SHORT).show() }
             .onFailure { Toast.makeText(context, failed.replace("%s", it.message.orEmpty()), Toast.LENGTH_LONG).show() }
     }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { onExported(it) }
+    val zipExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { onExported(it) }
     if (pickingTarget) {
-        ExportLauncherDialog(onDismiss = { pickingTarget = false }) { target ->
+        ExportLauncherDialog(onDismiss = { pickingTarget = false }) { target, images ->
             pickingTarget = false
             exportTarget = target
-            exporter.launch(ControlLayouts.fileName(context, selected, defaultName, target))
+            exportImages = images
+            val name = ControlLayouts.fileName(context, selected, defaultName, target, images)
+            if (images) zipExporter.launch(name) else exporter.launch(name)
         }
     }
     var details by remember { mutableStateOf<ControlLayouts.Entry?>(null) }
@@ -100,43 +101,80 @@ fun LayoutSettings(settings: ControlSettings, onEdit: (() -> Unit)?, onChange: (
             if (selected == entry.id) choose(newId)
         }
     }
+    var deleting by remember { mutableStateOf<ControlLayouts.Entry?>(null) }
+    deleting?.let { entry ->
+        PojarushAlert(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.delete_confirm_title)) },
+            text = { Text(stringResource(R.string.delete_confirm_text, entry.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    ControlLayouts.delete(entry.id)
+                    deleting = null
+                    version++
+                    if (selected == entry.id) choose(entries.first().id)
+                }) { Text(stringResource(R.string.controls_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     val by = stringResource(R.string.controls_info_by, "%s")
     PojarushCard {
         CardTitle(stringResource(R.string.controls_layout))
         entries.forEach { e ->
+            val isSelected = selected == e.id
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { choose(e.id) },
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                RadioButton(selected = selected == e.id, onClick = { choose(e.id) })
+                RadioButton(selected = isSelected, onClick = { choose(e.id) })
                 androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                    Text(e.name, modifier = Modifier.basicMarquee(), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    OneLine(e.name, style = MaterialTheme.typography.bodyMedium)
                     val summary = layoutSummary(e.info, by)
                     if (summary.isNotEmpty()) {
                         Text(summary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                TextButton(onClick = { details = e }) { Text(stringResource(R.string.controls_details)) }
+                if (isSelected && onEdit != null) AreaButton(stringResource(R.string.controls_edit_short), onClick = onEdit)
+                AreaButton(stringResource(R.string.controls_details)) { details = e }
                 if (e.removable) {
-                    TextButton(onClick = {
-                        ControlLayouts.delete(e.id)
-                        version++
-                        if (selected == e.id) choose(entries.first().id)
-                    }) { Text(stringResource(R.string.controls_delete)) }
+                    IconAction(R.drawable.ic_px_trash, stringResource(R.string.controls_delete), size = 32.dp) { deleting = e }
                 }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            onEdit?.let { Button(onClick = it) { Text(stringResource(R.string.controls_edit)) } }
-            OutlinedButton(onClick = { picker.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) }) {
-                Text(stringResource(R.string.controls_import))
+            OutlinedButton(onClick = { picker.launch(arrayOf("application/json", "application/zip", "text/plain", "application/octet-stream", "*/*")) }) {
+                OneLine(stringResource(R.string.controls_import))
             }
             OutlinedButton(onClick = { pickingTarget = true }) {
-                Text(stringResource(R.string.controls_export))
+                OneLine(stringResource(R.string.controls_export))
             }
         }
         Hint(stringResource(R.string.controls_folder, ControlLayouts.dir.absolutePath))
     }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun InputDeviceChoice(settings: ControlSettings, onChange: () -> Unit) {
+    var chosen by remember { mutableStateOf(settings.inputDevice) }
+    Text(stringResource(R.string.controls_input_device), style = MaterialTheme.typography.bodyMedium)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val names = listOf(R.string.input_auto, R.string.input_touch, R.string.input_keyboard, R.string.input_controller)
+        ControlSettings.INPUT_DEVICES.zip(names).forEach { (device, name) ->
+            androidx.compose.material3.FilterChip(
+                selected = chosen == device,
+                onClick = {
+                    chosen = device
+                    settings.inputDevice = device
+                    onChange()
+                },
+                label = { OneLine(stringResource(name)) },
+            )
+        }
+    }
+    Hint(stringResource(R.string.controls_input_device_desc))
 }
 
 @Composable
@@ -149,18 +187,8 @@ fun ControlsSettings(settings: ControlSettings, onChange: (Change) -> Unit) {
         SettingSlider(stringResource(R.string.controls_long_press), settings.longPressMs.toFloat(), 0f..800f, 50f, { "${it.toInt()} ms" }, default = 350f) { settings.longPressMs = it.toInt(); onChange(Change.CONTROLS) }
         SettingSwitch(stringResource(R.string.controls_tap_use), settings.tapToUse) { settings.tapToUse = it; onChange(Change.CONTROLS) }
         SettingSwitch(stringResource(R.string.controls_vibrate), settings.vibrate) { settings.vibrate = it; onChange(Change.CONTROLS) }
-        var border by remember { mutableStateOf(settings.borderCustom) }
-        SettingSwitch(stringResource(R.string.controls_border_custom), border, stringResource(R.string.controls_border_custom_desc)) {
-            settings.borderCustom = it
-            border = it
-            onChange(Change.CONTROLS)
-        }
-        if (border) {
-            ColorPanel(androidx.compose.ui.graphics.Color(settings.borderColor)) { c ->
-                settings.borderColor = c.toArgb()
-                onChange(Change.CONTROLS)
-            }
-        }
+        InputDeviceChoice(settings) { onChange(Change.CONTROLS) }
+        SettingSwitch(stringResource(R.string.controls_auto_keyboard), settings.autoKeyboard, stringResource(R.string.controls_auto_keyboard_desc)) { settings.autoKeyboard = it; onChange(Change.CONTROLS) }
         SettingSwitch(stringResource(R.string.controls_hidden), settings.controlsHidden, stringResource(R.string.controls_hidden_desc)) { settings.controlsHidden = it; onChange(Change.CONTROLS) }
         SettingSwitch(stringResource(R.string.controls_hotbar_swap), settings.hotbarSwap, stringResource(R.string.controls_hotbar_swap_desc)) { settings.hotbarSwap = it; onChange(Change.CONTROLS) }
         SettingSwitch(stringResource(R.string.controls_text_actions), settings.textActions, stringResource(R.string.controls_text_actions_desc)) { settings.textActions = it; onChange(Change.CONTROLS) }
@@ -218,11 +246,10 @@ fun MenuButtonSettings(settings: ControlSettings, onChange: (Change) -> Unit) {
         }
     }
     PojarushCard {
-        CardTitle(stringResource(R.string.menu_button_title))
+        ExpandableOption(stringResource(R.string.menu_button_title), if (icon.isEmpty()) stringResource(R.string.menu_button_icon_default_short) else File(icon).nameWithoutExtension) {
         SettingSlider(stringResource(R.string.menu_button_size), settings.menuSize, 20f..80f, 2f, { "${it.toInt()} dp" }, default = 30f) { settings.menuSize = it; onChange(Change.MENU_BUTTON) }
         SettingSlider(stringResource(R.string.menu_button_opacity), settings.menuOpacity, 0.05f..1.00f, 0.05f, { "${Math.round(it * 100)}%" }, default = 0.50f) { settings.menuOpacity = it; onChange(Change.MENU_BUTTON) }
         SettingSlider(stringResource(R.string.menu_button_radius), settings.menuRadius, 0f..0.50f, 0.05f, { "${Math.round(it * 200)}%" }, default = 0.25f) { settings.menuRadius = it; onChange(Change.MENU_BUTTON) }
-        Hint(if (icon.isEmpty()) stringResource(R.string.menu_button_icon_none) else stringResource(R.string.mouse_cursor_current, File(icon).name))
         val iconFiles = remember(iconVersion) { ControlLayouts.history(ControlLayouts.menuIconDir()) }
         if (iconFiles.isNotEmpty()) {
             HistoryGallery(
@@ -254,6 +281,7 @@ fun MenuButtonSettings(settings: ControlSettings, onChange: (Change) -> Unit) {
             }
         }
         Hint(stringResource(R.string.menu_button_hint))
+        }
     }
 }
 
@@ -381,14 +409,12 @@ fun ResolutionSettings(settings: ControlSettings, onChange: (Change) -> Unit) {
     val (screenW, screenH) = remember { screenSize(context) }
     var fixed by remember { mutableStateOf(settings.fixedResolution) }
     var percent by remember { mutableIntStateOf(Math.round(settings.renderScale * 100)) }
-    var percentText by remember { mutableStateOf(percent.toString()) }
     var widthText by remember { mutableStateOf(settings.fixedWidth.toString()) }
     var heightText by remember { mutableStateOf(settings.fixedHeight.toString()) }
     var version by remember { mutableIntStateOf(0) }
     fun applyPercent(p: Int) {
         val v = p.coerceIn(1, 100)
         percent = v
-        percentText = v.toString()
         settings.renderScale = v / 100f
         version++
         onChange(Change.RESOLUTION)
@@ -422,25 +448,6 @@ fun ResolutionSettings(settings: ControlSettings, onChange: (Change) -> Unit) {
         }
         if (!fixed) {
             SettingSlider(stringResource(R.string.graphics_mode_percent), percent.toFloat(), 1f..100f, 1f, { "${it.toInt()}%" }, default = 100f) { applyPercent(it.toInt()) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = percentText,
-                    onValueChange = { t ->
-                        percentText = t.filter(Char::isDigit).take(3)
-                        percentText.toIntOrNull()?.takeIf { it in 1..100 }?.let {
-                            percent = it
-                            settings.renderScale = it / 100f
-                            version++
-                            onChange(Change.RESOLUTION)
-                        }
-                    },
-                    modifier = Modifier.width(150.dp),
-                    singleLine = true,
-                    label = { Text("%") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { percentText.toIntOrNull()?.let(::applyPercent) })
-                )
-            }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -512,10 +519,11 @@ fun GraphicsApiSettings(settings: ControlSettings) {
             style = MaterialTheme.typography.bodySmall,
             color = if (vulkan != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
         )
+        if (api == "opengl" && remember { com.wanderstest3.pojarush.horizon.OpenGl.broken(context) }) Text(stringResource(R.string.gl_broken), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         Hint(stringResource(R.string.graphics_api_desc))
     }
     if (warn) {
-        androidx.compose.material3.AlertDialog(
+        com.wanderstest3.pojarush.ui.PojarushAlert(
             onDismissRequest = { warn = false },
             title = { Text(stringResource(R.string.vulkan_warn_title)) },
             text = { Text(stringResource(R.string.vulkan_warn_body)) },
@@ -530,100 +538,6 @@ fun GraphicsApiSettings(settings: ControlSettings) {
                 androidx.compose.material3.TextButton(onClick = { warn = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
-    }
-}
-
-/// The driver library. Experimental custom Vulkan drivers (Turnip) load only on Adreno phones: on
-/// Mali, PowerVR and the rest one would crash the game, so there the card only reports what the
-/// phone has and the game keeps the system's driver.
-@Composable
-fun CustomDriverSettings(settings: ControlSettings) {
-    val context = LocalContext.current
-    val driver = com.wanderstest3.pojarush.horizon.CustomDriver
-    val supported = remember { driver.supported(context) }
-    if (!supported) {
-        PojarushCard {
-            CardTitle(stringResource(R.string.drivers_title))
-            Text(
-                stringResource(R.string.drivers_gpu_info, android.os.Build.HARDWARE, vulkanSupport(context) ?: "\u2014"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                stringResource(R.string.drivers_system_only),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
-    var enabled by remember { mutableStateOf(settings.customDriver) }
-    var drivers by remember { mutableStateOf(driver.list(context)) }
-    var selected by remember { mutableStateOf(driver.active(context)?.id) }
-    var disabled by remember { mutableStateOf(driver.wasDisabled(context)) }
-    val failed = stringResource(R.string.custom_driver_import_failed, "%s")
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { driver.import(context, uri) }
-                .onSuccess { drivers = driver.list(context); selected = it.id; disabled = false }
-                .onFailure { Toast.makeText(context, failed.replace("%s", it.message.orEmpty()), Toast.LENGTH_LONG).show() }
-        }
-    }
-    PojarushCard {
-        CardTitle(stringResource(R.string.drivers_title))
-        Text(
-            stringResource(R.string.drivers_gpu_info, android.os.Build.HARDWARE, vulkanSupport(context) ?: "\u2014"),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        SettingSwitch(
-            stringResource(R.string.custom_driver_use),
-            enabled && selected != null,
-            stringResource(R.string.custom_driver_desc),
-        ) {
-            if (it && selected == null) {
-                Toast.makeText(context, R.string.custom_driver_none, Toast.LENGTH_LONG).show()
-            } else {
-                enabled = it
-                settings.customDriver = it
-                if (it) { driver.clearDisabled(context); disabled = false }
-            }
-        }
-        if (drivers.isEmpty()) {
-            Text(
-                stringResource(R.string.custom_driver_none),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        drivers.forEach { entry ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                androidx.compose.material3.RadioButton(
-                    selected = selected == entry.id,
-                    onClick = { driver.select(context, entry.id); selected = entry.id; disabled = false },
-                )
-                Text(entry.label, modifier = Modifier.weight(1f), maxLines = 2, style = MaterialTheme.typography.bodyMedium)
-                androidx.compose.material3.TextButton(onClick = {
-                    driver.remove(context, entry.id)
-                    drivers = driver.list(context)
-                    selected = driver.active(context)?.id
-                    if (selected == null) enabled = false
-                }) { Text("\u2715") }
-            }
-        }
-        if (disabled) {
-            Text(
-                stringResource(R.string.custom_driver_crashed),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.custom_driver_import)) }
-        Hint(stringResource(R.string.custom_driver_hint))
     }
 }
 

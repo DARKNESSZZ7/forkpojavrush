@@ -1,14 +1,14 @@
 //! Generation-stage tick storage and routing, before level tick execution.
 use super::{ChunkTicks, SavedTick, ScheduledTick, TickTypeId};
+use crate::fast_hash::FxHashSet;
 use crate::position::BlockPos;
-use std::collections::HashSet;
 
 /// Proto chunks retain the first request for a type/position in insertion order.
 /// Newly scheduled delays are zero; loaded delays and priorities are preserved.
 #[derive(Clone, Debug, Default)]
 pub struct ProtoChunkTicks {
     ticks: Vec<SavedTick>,
-    positions: HashSet<(TickTypeId, BlockPos)>,
+    positions: FxHashSet<(TickTypeId, BlockPos)>,
 }
 impl ProtoChunkTicks {
     pub fn from_saved(ticks: impl IntoIterator<Item = SavedTick>) -> Self {
@@ -38,6 +38,14 @@ impl ProtoChunkTicks {
     }
     pub fn count(&self) -> usize {
         self.ticks.len()
+    }
+    /// Move every tick by `[dx, dz]` blocks (a chunk standing in for an alias of itself).
+    pub fn shift(&mut self, [dx, dz]: [i32; 2]) {
+        for tick in &mut self.ticks {
+            tick.pos.x += dx;
+            tick.pos.z += dz;
+        }
+        self.positions = self.ticks.iter().map(|t| (t.kind, t.pos)).collect();
     }
     /// Borrow the current saved list. Game time does not affect proto delays.
     pub fn pack(&self, _game_time: i64) -> &[SavedTick] {

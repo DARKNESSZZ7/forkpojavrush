@@ -18,11 +18,9 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,10 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -61,14 +56,13 @@ fun WallpaperBackground() {
     val version = WallpaperState.version
     val path = remember(version) { settings.wallpaper }
     val dim = remember(version) { settings.wallpaperDim }
-    val music = remember(version) { settings.musicInMenu && com.wanderstest3.pojarush.MusicLibrary.tracks(context).isNotEmpty() }
-    val volume = remember(version) { if (music) 0f else settings.wallpaperVolume }
-    MenuMusic(music, version)
+    val music = com.wanderstest3.pojarush.music.MusicPlayer.of(context).playing
+    val volume = remember(version, music) { if (music) 0f else settings.wallpaperVolume }
     val found = remember(path, version) { File(path).takeIf { path.isNotEmpty() && it.isFile } }
     val file = found ?: return
     val stamp = file.lastModified()
     val media = Modifier.fillMaxSize()
-    Box(Modifier.fillMaxSize().backdropArea()) {
+    Box(Modifier.fillMaxSize()) {
         if (ControlLayouts.isVideo(file.name)) {
             androidx.compose.runtime.key(file.absolutePath, stamp) {
                 AndroidView(
@@ -175,44 +169,7 @@ private class WallpaperVideoView(context: Context, private val file: File, priva
         return true
     }
 
-    private var live: LiveBlur? = null
-    private var liveStrength = 0f
-    private var onFrame: ((android.graphics.Bitmap) -> Unit)? = null
-    private var grab: android.graphics.Bitmap? = null
-    private var lastGrab = 0L
-
-    fun setLiveBlur(strength: Float, sink: (android.graphics.Bitmap) -> Unit) {
-        onFrame = sink
-        if (strength != liveStrength) {
-            liveStrength = strength
-            live = if (strength >= 1f) LiveBlur(strength) else null
-        }
-    }
-
-    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
-        val sink = onFrame ?: return
-        if (liveStrength < 1f || videoW <= 0 || videoH <= 0) return
-        val now = android.os.SystemClock.uptimeMillis()
-        if (!GpuBlur && now - lastGrab < 50L) return
-        lastGrab = now
-        val w = if (GpuBlur) 320 else 160
-        val h = (w * videoH / videoW).coerceIn(1, w * 2)
-        val target = grab?.takeIf { it.width == w && it.height == h }
-            ?: android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).also { grab = it }
-        val frame = runCatching { getBitmap(target) }.getOrNull() ?: return
-        if (GpuBlur) {
-            flip = 1 - flip
-            val out = shown[flip]?.takeIf { it.width == w && it.height == h }
-                ?: android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).also { shown[flip] = it }
-            android.graphics.Canvas(out).drawBitmap(frame, 0f, 0f, null)
-            sink(out)
-        } else {
-            live?.let { sink(it.blur(frame)) }
-        }
-    }
-
-    private val shown = arrayOfNulls<android.graphics.Bitmap>(2)
-    private var flip = 0
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
 
     fun release() {
         runCatching { player?.release() }
@@ -264,7 +221,7 @@ fun InterfaceSettings(settings: ControlSettings) {
             Text(stringResource(R.string.language), modifier = Modifier.weight(1f))
             Box {
                 OutlinedButton(onClick = { languageMenu = true }) {
-                    Text(com.wanderstest3.pojarush.Locales.all.firstOrNull { it.first == language }?.second ?: stringResource(R.string.language_system))
+                    OneLine(com.wanderstest3.pojarush.Locales.all.firstOrNull { it.first == language }?.second ?: stringResource(R.string.language_system))
                 }
                 androidx.compose.material3.DropdownMenu(expanded = languageMenu, onDismissRequest = { languageMenu = false }) {
                     androidx.compose.material3.DropdownMenuItem(
@@ -290,39 +247,64 @@ fun InterfaceSettings(settings: ControlSettings) {
                 }
             }
         }
+        var fontMenu by remember { mutableStateOf(false) }
+        val fontName = when {
+            mode == "custom" && custom.isNotEmpty() -> File(custom).nameWithoutExtension
+            mode == "system" -> stringResource(R.string.system_font)
+            else -> stringResource(R.string.font_pixel)
+        }
+        androidx.compose.foundation.layout.Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(stringResource(R.string.font_title), modifier = Modifier.weight(1f))
+            Box {
+                OutlinedButton(onClick = { fontMenu = true }) { OneLine(fontName) }
+                androidx.compose.material3.DropdownMenu(expanded = fontMenu, onDismissRequest = { fontMenu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(stringResource(R.string.font_pixel)) },
+                        onClick = { fontMenu = false; choose("minecraft", "") }
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(stringResource(R.string.system_font)) },
+                        onClick = { fontMenu = false; choose("system", "") }
+                    )
+                    fonts.forEach { f ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(f.nameWithoutExtension) },
+                            onClick = { fontMenu = false; choose("custom", f.absolutePath) },
+                            trailingIcon = {
+                                IconAction(R.drawable.ic_px_trash, stringResource(R.string.controls_delete), size = 26.dp) {
+                                    if (custom == f.absolutePath) choose("minecraft", "")
+                                    f.delete()
+                                    fontVersion++
+                                    fontMenu = false
+                                }
+                            },
+                        )
+                    }
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("+  " + stringResource(R.string.custom_font_choose)) },
+                        onClick = {
+                            fontMenu = false
+                            picker.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/vnd.ms-opentype", "application/octet-stream"))
+                        }
+                    )
+                }
+            }
+        }
         SettingSlider(stringResource(R.string.menu_background), settings.menuBackground, 0f..1.00f, 0.05f, { "${Math.round(it * 100)}%" }, default = 0.50f) {
             settings.menuBackground = it
             UiPrefs.menuBackground = it
         }
-        SettingSlider(stringResource(R.string.font_size), settings.fontScale, 0.70f..1.50f, 0.05f, { "${Math.round(it * 100)}%" }, default = 1.00f) {
+        SettingSlider(stringResource(R.string.font_size), settings.fontScale, 0.70f..1.50f, 0.05f, { "${Math.round(it * 100)}%" }, default = ControlSettings.FONT_SCALE) {
             settings.fontScale = it
             UiPrefs.fontScale = it
         }
-        FontChoice(stringResource(R.string.minecraft_font), mode == "minecraft" && custom.isEmpty()) { choose("minecraft", "") }
-        FontChoice(stringResource(R.string.system_font), mode == "system" && custom.isEmpty()) { choose("system", "") }
-        fonts.forEach { f ->
-            FontChoice(f.name, custom == f.absolutePath, onDelete = {
-                if (custom == f.absolutePath) choose("minecraft", "")
-                f.delete()
-                fontVersion++
-            }) { choose("custom", f.absolutePath) }
-        }
-        Button(onClick = { picker.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/vnd.ms-opentype", "application/octet-stream")) }) {
-            Text(stringResource(R.string.custom_font_choose))
-        }
         Hint(stringResource(R.string.custom_font_desc))
-    }
-}
-
-@Composable
-private fun FontChoice(label: String, selected: Boolean, onDelete: (() -> Unit)? = null, onPick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onPick),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-    ) {
-        androidx.compose.material3.RadioButton(selected = selected, onClick = onPick)
-        Text(label, modifier = Modifier.weight(1f), maxLines = 1)
-        if (onDelete != null) androidx.compose.material3.TextButton(onClick = onDelete) { Text("\u2715") }
+        AccentOption(settings)
+        WallpaperOption(settings)
     }
 }
 
@@ -375,7 +357,6 @@ fun ExtrasSettings(settings: ControlSettings) {
         Hint(stringResource(R.string.clean_junk_desc))
     }
     GameDateCard(settings)
-    if (com.wanderstest3.pojarush.BuildConfig.STARLING) LicensesCard()
 }
 
 @Composable
@@ -395,35 +376,6 @@ private fun GameDateCard(settings: ControlSettings) {
     }
 }
 
-@Composable
-private fun LicensesCard() {
-    val context = LocalContext.current
-    var text by remember { mutableStateOf<String?>(null) }
-    PojarushCard {
-        CardTitle(stringResource(R.string.third_party_licenses))
-        Hint(stringResource(R.string.third_party_licenses_desc))
-        androidx.compose.material3.OutlinedButton(onClick = {
-            text = runCatching {
-                context.assets.list("licenses").orEmpty().sorted().joinToString("\n\n") { name ->
-                    "== $name ==\n" + context.assets.open("licenses/$name").bufferedReader().use { it.readText() }
-                }
-            }.getOrNull()
-        }) { Text(stringResource(R.string.third_party_licenses)) }
-    }
-    text?.let { t ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { text = null },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { text = null }) { Text("OK") } },
-            title = { Text(stringResource(R.string.third_party_licenses)) },
-            text = {
-                androidx.compose.foundation.layout.Box(Modifier.heightIn(max = 420.dp)) {
-                    Text(t, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))
-                }
-            },
-        )
-    }
-}
-
 fun formatBytes(bytes: Long): String = when {
     bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
     bytes >= 1024L * 1024 -> String.format(java.util.Locale.ROOT, "%.0f MB", bytes / (1024.0 * 1024))
@@ -431,7 +383,7 @@ fun formatBytes(bytes: Long): String = when {
 }
 
 @Composable
-fun WallpaperSettings(settings: ControlSettings) {
+fun WallpaperOption(settings: ControlSettings) {
     val context = LocalContext.current
     var path by remember { mutableStateOf(settings.wallpaper) }
     var galleryVersion by remember { mutableIntStateOf(0) }
@@ -447,9 +399,7 @@ fun WallpaperSettings(settings: ControlSettings) {
             }
             .onFailure { Toast.makeText(context, failed.replace("%s", it.message.orEmpty()), Toast.LENGTH_LONG).show() }
     }
-    PojarushCard {
-        CardTitle(stringResource(R.string.wallpaper_title))
-        Hint(if (path.isEmpty()) stringResource(R.string.wallpaper_none) else stringResource(R.string.mouse_cursor_current, File(path).name))
+    ExpandableOption(stringResource(R.string.wallpaper_title), if (path.isEmpty()) stringResource(R.string.wallpaper_none_short) else File(path).nameWithoutExtension) {
         val wallpaperFiles = remember(galleryVersion) { ControlLayouts.history(ControlLayouts.wallpaperDir()) }
         if (wallpaperFiles.isNotEmpty()) {
             HistoryGallery(
@@ -486,7 +436,7 @@ fun WallpaperSettings(settings: ControlSettings) {
                 WallpaperState.version++
             }
         }
-        if (path.isNotEmpty() && ControlLayouts.isVideo(File(path).name) && !(settings.musicInMenu && com.wanderstest3.pojarush.MusicLibrary.tracks(context).isNotEmpty())) {
+        if (path.isNotEmpty() && ControlLayouts.isVideo(File(path).name) && !com.wanderstest3.pojarush.music.MusicPlayer.of(context).playing) {
             SettingSlider(stringResource(R.string.wallpaper_volume), settings.wallpaperVolume, 0f..1f, 0.05f, { "${Math.round(it * 100)}%" }, default = 0f) {
                 settings.wallpaperVolume = it
                 WallpaperState.version++
@@ -570,8 +520,7 @@ fun OfficialWallpaperDownload(settings: ControlSettings, onDownloaded: () -> Uni
     val dl = downloading
     if (dl != null) {
         Text(dl, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-        if (progress > 0f) androidx.compose.material3.LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-        else androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        if (progress > 0f) ProgressBar(progress) else BusyBar()
     } else {
         error?.let { Hint(it) }
         val base = "https://github.com/WandersTest3/Pojarush_Test3/releases/download/Pojarush-Wallpaper/"
@@ -607,37 +556,3 @@ fun OnboardingWallpaperStep(onFinished: () -> Unit) {
         }) { Text(stringResource(R.string.onboarding_wallpaper_skip)) }
     }
 }
-
-
-@Composable
-private fun MenuMusic(enabled: Boolean, version: Int) {
-    val context = LocalContext.current
-    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val settings = remember { ControlSettings(context) }
-    val player = remember { com.wanderstest3.pojarush.PlaylistPlayer(context, { settings.menuMusicVolume }, { settings.musicShuffle }) }
-    androidx.compose.runtime.LaunchedEffect(player, enabled, version) {
-        if (enabled) {
-            player.reload()
-            player.applyVolume()
-            if (owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) player.start()
-        } else {
-            player.stop()
-        }
-    }
-    androidx.compose.runtime.DisposableEffect(player, owner, enabled) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> if (enabled) player.start()
-                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> player.stop()
-                else -> {}
-            }
-        }
-        owner.lifecycle.addObserver(observer)
-        onDispose {
-            owner.lifecycle.removeObserver(observer)
-            player.stop()
-            player.release()
-        }
-    }
-}
-

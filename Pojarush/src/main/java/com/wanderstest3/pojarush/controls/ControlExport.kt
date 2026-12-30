@@ -1,21 +1,45 @@
 package com.wanderstest3.pojarush.controls
 
-import com.wanderstest3.pojarush.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.roundToInt
 
-/** A launcher whose control layout format Pojarush can write: the ones it imports. */
-enum class ExportTarget(val title: String, val icon: Int, val format: Format) {
-    POJARUSH("Pojarush", R.drawable.launcher_pojarush, Format.POJARUSH),
-    ZALITH("Zalith Launcher 2", R.drawable.launcher_zalith, Format.ZALITH),
-    FCL("Fold Craft Launcher", R.drawable.launcher_fcl, Format.FCL),
-    POJAV("PojavLauncher", R.drawable.launcher_pojav, Format.POJAV),
-    AMETHYST("Amethyst", R.drawable.launcher_amethyst, Format.POJAV),
-    MOJO("MojoLauncher", R.drawable.launcher_mojo, Format.POJAV);
+/** A launcher that reads a layout Pojarush exports. Its logo is not in here: it comes from the launcher installed on
+ * the phone ([app]), or from its own repository on GitHub ([picture]). */
+enum class LayoutLauncher(val title: String, val app: String? = null, private val file: String? = null) {
+    POJARUSH("Pojarush"),
+    CRYOGENIC("Cryogenic Launcher", "com.russoviller.cryogenic"),
+    ZALITH2(
+        "ZalithLauncher2", "com.movtery.zalithlauncher.v2",
+        "ZalithLauncher/ZalithLauncher2/main/ZalithLauncher/src/main/res/mipmap-xxxhdpi/ic_launcher.webp",
+    ),
+    POJAV("PojavLauncher", "net.kdt.pojavlaunch", POJAV_LOGO),
+    GLOW_WORM("Pojav Glow·Worm", null, POJAV_LOGO),
+    ZALITH("ZalithLauncher", "com.movtery.zalithlauncher", "ZalithLauncher/ZalithLauncher/main/ZalithLauncher/src/main/res/mipmap-xxxhdpi/ic_launcher.png"),
+    AMETHYST("Amethyst", "org.angelauramc.amethyst", "AngelAuraMC/Amethyst-Android/v3_openjdk/app_pojavlauncher/src/main/res/mipmap-xxxhdpi/ic_launcher.webp"),
+    MOJO("MojoLauncher", "git.artdeell.mjlaunch", "MojoLauncher/MojoLauncher/v3_openjdk/app_mojo/src/main/res/mipmap-xxxhdpi/ic_launcher.webp"),
+    FCL("Fold Craft Launcher", "com.tungsten.fcl", "FCL-Team/FoldCraftLauncher/main/FCL/src/main/res/drawable/img_app.png"),
+    DROIDBRIDGE("DroidBridge", "ca.dnamobile.javalauncher", "nanowx26/DroidBridgeLauncher/master/docs/app_icon.png");
 
-    enum class Format { POJARUSH, ZALITH, FCL, POJAV }
+    val picture: String? get() = file?.let { "https://raw.githubusercontent.com/$it" }
+}
+
+private const val POJAV_LOGO = "PojavLauncherTeam/PojavLauncher/v3_openjdk/app_pojavlauncher/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
+
+/** A control layout format Pojarush can write, and the launchers that import it. */
+enum class ExportTarget(vararg launchers: LayoutLauncher) {
+    POJARUSH(LayoutLauncher.POJARUSH, LayoutLauncher.CRYOGENIC),
+    ZALITH(LayoutLauncher.ZALITH2),
+    POJAV(LayoutLauncher.POJAV, LayoutLauncher.GLOW_WORM, LayoutLauncher.ZALITH, LayoutLauncher.AMETHYST, LayoutLauncher.MOJO),
+    FCL(LayoutLauncher.FCL),
+    DROIDBRIDGE(LayoutLauncher.DROIDBRIDGE);
+
+    val launchers: List<LayoutLauncher> = launchers.toList()
+    val title: String get() = launchers.first().title
+
+    /** Whether its launchers draw a button's own pictures, so the HUD icons can go along. */
+    val takesImages: Boolean get() = this == POJARUSH
 }
 
 /** The screen sizes given in fractions are measured on: landscape pixels and density. */
@@ -34,11 +58,12 @@ data class ExportScreen(val width: Float, val height: Float, val density: Float)
 
 /** Writes a Pojarush layout in another launcher's format. What the other format cannot hold is left out. */
 object ControlExport {
-    fun write(layout: ControlLayout, target: ExportTarget, screen: ExportScreen = ExportScreen.current()): String = when (target.format) {
-        ExportTarget.Format.POJARUSH -> ControlLayout.write(layout)
-        ExportTarget.Format.ZALITH -> Zalith.write(layout, screen).toString(2)
-        ExportTarget.Format.FCL -> Fcl.write(layout, screen).toString(2)
-        ExportTarget.Format.POJAV -> Pojav.write(layout, screen).toString(2)
+    fun write(layout: ControlLayout, target: ExportTarget, screen: ExportScreen = ExportScreen.current()): String = when (target) {
+        ExportTarget.POJARUSH -> ControlLayout.write(layout)
+        ExportTarget.ZALITH -> Zalith.write(layout, screen).toString(2)
+        ExportTarget.DROIDBRIDGE -> DroidBridgeFormat.write(layout, screen.width, screen.height, screen.density).toString(2)
+        ExportTarget.FCL -> Fcl.write(layout, screen).toString(2)
+        ExportTarget.POJAV -> Pojav.write(layout, screen).toString(2)
     }
 
     private fun px(s: Size, screen: ExportScreen) = s.px(screen.width.toInt(), screen.height.toInt(), screen.density)

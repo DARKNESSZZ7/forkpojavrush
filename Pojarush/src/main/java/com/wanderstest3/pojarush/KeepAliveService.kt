@@ -18,6 +18,10 @@ abstract class KeepAliveService : Service() {
     protected abstract val notificationId: Int
     protected abstract val title: Int
     protected abstract val body: Int
+
+    /** Whether the processor stays on with the screen off. */
+    protected open val awake: Boolean = false
+
     protected open fun openIntent(): Intent =
         Intent.makeMainActivity(android.content.ComponentName(this, MainActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
@@ -55,7 +59,11 @@ abstract class KeepAliveService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-        if (wakeLock == null) {
+        if (arrived(javaClass)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (awake && wakeLock == null) {
             wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pojarush:${javaClass.simpleName}")
                 .apply {
@@ -76,15 +84,37 @@ abstract class KeepAliveService : Service() {
         private const val CHANNEL = "pojarush_keep_alive"
         private const val WAKE_LIMIT_MS = 6 * 60 * 60 * 1000L
 
+        /** Those Android was asked for and hasn't started yet, and those of them nobody wants any more. */
+        private val awaited = HashSet<Class<*>>()
+        private val unwanted = HashSet<Class<*>>()
+
         fun start(context: Context, service: Class<out KeepAliveService>) {
+            synchronized(awaited) {
+                awaited += service
+                unwanted -= service
+            }
             runCatching {
                 val intent = Intent(context, service)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
-            }
+            }.onFailure { synchronized(awaited) { awaited -= service } }
         }
 
+        /** Android ends the whole app when a service is stopped between being asked for and showing its notification: what is
+         * over that soon stops by itself once it has shown it. */
         fun stop(context: Context, service: Class<out KeepAliveService>) {
+            synchronized(awaited) {
+                if (service in awaited) {
+                    unwanted += service
+                    return
+                }
+            }
             runCatching { context.stopService(Intent(context, service)) }
+        }
+
+        /** [service] shows its notification; true when it isn't wanted any more. */
+        private fun arrived(service: Class<*>): Boolean = synchronized(awaited) {
+            awaited -= service
+            unwanted.remove(service)
         }
     }
 }
@@ -94,63 +124,37 @@ class GameKeepAliveService : KeepAliveService() {
     override val title = R.string.keep_alive_game_title
     override val body = R.string.keep_alive_game_body
     override fun openIntent(): Intent =
-        Intent(this, com.wanderstest3.pojarush.horizon.HorizonActivity::class.java).addFlags(
+        Intent(
+            this,
+            if (com.wanderstest3.pojarush.horizon.HorizonManager.version.engineFile == null) com.wanderstest3.pojarush.horizon.HorizonActivity::class.java
+            else com.wanderstest3.pojarush.horizon.DownloadedEngineActivity::class.java,
+        ).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION
         )
+}
+
+class JavaKeepAliveService : KeepAliveService() {
+    override val notificationId = 3004
+    override val title = R.string.keep_alive_game_title
+    override val body = R.string.keep_alive_game_body
+    override fun openIntent(): Intent =
+        Intent(this, com.wanderstest3.pojarush.javaedition.JavaGameActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION
+        )
+}
+
+class ModCompileKeepAliveService : KeepAliveService() {
+    override val notificationId = 3003
+    override val title = R.string.keep_alive_compile_title
+    override val body = R.string.keep_alive_compile_body
+    override val awake = true
 }
 
 class PrepareKeepAliveService : KeepAliveService() {
     override val notificationId = 3002
     override val title = R.string.keep_alive_prepare_title
     override val body = R.string.keep_alive_prepare_body
-}
-
-/// Keeps the launcher's process (and the Spotify page inside it) alive while music plays in the background,
-/// and takes the play/pause/next/previous commands the game (another process) sends it.
-class SpotifyKeepAliveService : KeepAliveService() {
-    override val notificationId = 3003
-    override val title = R.string.keep_alive_spotify_title
-    override val body = R.string.keep_alive_spotify_body
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action
-        if (action != null) {
-            if (!com.wanderstest3.pojarush.ui.SpotifyPlayer.isRunning()) {
-                stopSelf(startId)
-                return START_NOT_STICKY
-            }
-            when (action) {
-                SpotifyBridge.PLAY_PAUSE -> com.wanderstest3.pojarush.ui.SpotifyPlayer.playPause()
-                SpotifyBridge.NEXT -> com.wanderstest3.pojarush.ui.SpotifyPlayer.next()
-                SpotifyBridge.PREVIOUS -> com.wanderstest3.pojarush.ui.SpotifyPlayer.previous()
-            }
-        }
-        return super.onStartCommand(intent, flags, startId)
-    }
-}
-
-/// How the game process (":horizon") learns that Spotify is playing in the launcher's process and controls it.
-object SpotifyBridge {
-    const val PLAY_PAUSE = "com.wanderstest3.pojarush.spotify.PLAY_PAUSE"
-    const val NEXT = "com.wanderstest3.pojarush.spotify.NEXT"
-    const val PREVIOUS = "com.wanderstest3.pojarush.spotify.PREVIOUS"
-
-    private fun marker(context: Context) = java.io.File(context.filesDir, "spotify-on")
-
-    /// The launcher's process writes its pid while Spotify runs; a pid that is gone means a stale mark.
-    fun isOn(context: Context): Boolean = runCatching {
-        val pid = marker(context).readText().trim().toInt()
-        java.io.File("/proc/$pid").exists()
-    }.getOrDefault(false)
-
-    fun setOn(context: Context, on: Boolean) {
-        runCatching {
-            if (on) marker(context).writeText(android.os.Process.myPid().toString()) else marker(context).delete()
-        }
-    }
-
-    fun send(context: Context, action: String) {
-        runCatching { context.startService(Intent(context, SpotifyKeepAliveService::class.java).setAction(action)) }
-    }
+    override val awake = true
 }

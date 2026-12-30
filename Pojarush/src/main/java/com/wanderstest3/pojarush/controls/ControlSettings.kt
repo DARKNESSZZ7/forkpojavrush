@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import com.wanderstest3.pojarush.Paths
+import com.wanderstest3.pojarush.horizon.HorizonManager
+import com.wanderstest3.pojarush.horizon.RustVersion
 import java.io.File
 
 class ControlSettings(context: Context) {
@@ -63,27 +65,44 @@ class ControlSettings(context: Context) {
         get() = prefs.getFloat("menu_y", 0.00f)
         set(v) = prefs.edit().putFloat("menu_y", v).apply()
     var cursorImage: String
-        get() = prefs.getString("cursor_image", "").orEmpty()
+        get() = com.wanderstest3.pojarush.Media.relocated(prefs.getString("cursor_image", "").orEmpty(), "cursor_image")
         set(v) = prefs.edit().putString("cursor_image", v).apply()
     var javaHeapMb: Int
         get() = prefs.getInt("java_heap_mb", 0)
         set(v) = prefs.edit().putInt("java_heap_mb", v).apply()
+    /** The renderer of every Java version without one of its own, or empty for the launcher's choice. */
+    var javaRenderer: String
+        get() = prefs.getString("java_renderer", "").orEmpty()
+        set(v) = prefs.edit().putString("java_renderer", v).apply()
+    /** Each Minecraft in Rust has its own: until it is chosen for one, it is the newest's. */
     var graphicsApi: String
-        get() = prefs.getString("graphics_api", "auto")?.takeIf { it in GRAPHICS_APIS } ?: "auto"
-        set(v) = prefs.edit().putString("graphics_api", v).apply()
-    /// Experimental: a custom Vulkan driver (Turnip) on Adreno phones. Off until the player turns it on.
-    var customDriver: Boolean
-        get() = prefs.getBoolean("custom_driver", false)
-        set(v) = prefs.edit().putBoolean("custom_driver", v).apply()
-    /// Frame-rate stabiliser: caps the game at 60, matches the screen to 60 Hz and lets the engine lower the
-    /// world's resolution a step while the GPU cannot keep up. On by default.
-    var stabilizeFps: Boolean
-        get() = prefs.getBoolean("stabilize_fps", true)
-        set(v) = prefs.edit().putBoolean("stabilize_fps", v).apply()
-    /// Which of the imported drivers is selected ("" = none).
-    var customDriverId: String
-        get() = prefs.getString("custom_driver_id", "") ?: ""
-        set(v) = prefs.edit().putString("custom_driver_id", v).apply()
+        get() = (prefs.getString(graphicsKey, null) ?: prefs.getString("graphics_api", null))?.takeIf { it in GRAPHICS_APIS } ?: "auto"
+        set(v) = prefs.edit().putString(graphicsKey, v).apply()
+    private val graphicsKey: String get() = HorizonManager.version.let { if (it == RustVersion.newest) "graphics_api" else "graphics_api-${it.game}" }
+    /** The Vulkan driver the games are drawn with (VulkanDrivers), or empty for the phone's own. */
+    var vulkanDriver: String
+        get() = prefs.getString("vulkan_driver", "").orEmpty()
+        set(v) = prefs.edit().putString("vulkan_driver", v).apply()
+    /** Whether Minecraft Java waits for the screen before each frame, one of [VSYNCS]. */
+    var javaVsync: String
+        get() = prefs.getString("java_vsync", "auto")?.takeIf { it in VSYNCS } ?: "auto"
+        set(v) = prefs.edit().putString("java_vsync", v).apply()
+    /** Minecraft Java is drawn away from the phone's slowest cores. */
+    var fastCores: Boolean
+        get() = prefs.getBoolean("fast_cores", false)
+        set(v) = prefs.edit().putBoolean("fast_cores", v).apply()
+    /** Minecraft Java is drawn on a TextureView, for phones where its usual window shows nothing or freezes. */
+    var textureView: Boolean
+        get() = prefs.getBoolean("texture_view", false)
+        set(v) = prefs.edit().putBoolean("texture_view", v).apply()
+    /** The phone keeps a speed it can hold, instead of a higher one until it gets hot. */
+    var steadySpeed: Boolean
+        get() = prefs.getBoolean("steady_speed", false)
+        set(v) = prefs.edit().putBoolean("steady_speed", v).apply()
+    /** The game also takes the part of the screen where the camera is. */
+    var aroundCamera: Boolean
+        get() = prefs.getBoolean("around_camera", true)
+        set(v) = prefs.edit().putBoolean("around_camera", v).apply()
     var cursorCenter: Boolean
         get() = prefs.getBoolean("cursor_center", false)
         set(v) = prefs.edit().putBoolean("cursor_center", v).apply()
@@ -102,6 +121,14 @@ class ControlSettings(context: Context) {
     var bedrockDropMs: Int
         get() = prefs.getInt("bedrock_drop_ms", 200).coerceIn(50, 600)
         set(v) = prefs.edit().putInt("bedrock_drop_ms", v.coerceIn(50, 1000)).apply()
+    /** The phone's keyboard opens by itself with a text field; off, on a tap on the field. */
+    var autoKeyboard: Boolean
+        get() = prefs.getBoolean("auto_keyboard", false)
+        set(v) = prefs.edit().putBoolean("auto_keyboard", v).apply()
+    /** What the game is played with, one of [INPUT_DEVICES]: whether the touch controls show. */
+    var inputDevice: String
+        get() = prefs.getString("input_device", "auto")?.takeIf { it in INPUT_DEVICES } ?: "auto"
+        set(v) = prefs.edit().putString("input_device", v).apply()
     var gyro: Boolean
         get() = prefs.getBoolean("gyro", false)
         set(v) = prefs.edit().putBoolean("gyro", v).apply()
@@ -127,11 +154,12 @@ class ControlSettings(context: Context) {
         get() = prefs.getInt("menu_color", 0xFF8F09E6.toInt())
         set(v) = prefs.edit().putInt("menu_color", v).apply()
     var menuIcon: String
-        get() = prefs.getString("menu_icon", "").orEmpty()
+        get() = com.wanderstest3.pojarush.Media.relocated(prefs.getString("menu_icon", "").orEmpty(), "menu-button")
         set(v) = prefs.edit().putString("menu_icon", v).apply()
     var menuBlur: Float
         get() = prefs.getFloat("menu_blur", 8f).coerceIn(0f, 10f)
         set(v) = prefs.edit().putFloat("menu_blur", v.coerceIn(0f, 10f)).apply()
+    /** The one border colour of versions before 3.0.3, which [Migrations] gives to each control. */
     var borderCustom: Boolean
         get() = prefs.getBoolean("border_custom", false)
         set(v) = prefs.edit().putBoolean("border_custom", v).apply()
@@ -139,7 +167,7 @@ class ControlSettings(context: Context) {
         get() = prefs.getInt("border_color", 0xFF57197F.toInt())
         set(v) = prefs.edit().putInt("border_color", v or 0xFF000000.toInt()).apply()
     var accentColor: Int
-        get() = prefs.getInt("accent_color", 0xFF8F09E6.toInt())
+        get() = prefs.getInt("accent_color", 0xFF362000.toInt())
         set(v) = prefs.edit().putInt("accent_color", v or 0xFF000000.toInt()).apply()
     var savedColors: List<Int?>
         get() = (prefs.getString("saved_colors", "") ?: "").split(',').let { parts ->
@@ -166,7 +194,7 @@ class ControlSettings(context: Context) {
         get() = prefs.getString("custom_font", "").orEmpty()
         set(v) = prefs.edit().putString("custom_font", v).apply()
     var fontScale: Float
-        get() = prefs.getFloat("font_scale", 1.00f).coerceIn(0.70f, 1.50f)
+        get() = prefs.getFloat("font_scale", FONT_SCALE).coerceIn(0.70f, 1.50f)
         set(v) = prefs.edit().putFloat("font_scale", v.coerceIn(0.70f, 1.50f)).apply()
     var language: String
         get() = prefs.getString("language", "").orEmpty()
@@ -185,7 +213,7 @@ class ControlSettings(context: Context) {
         get() = prefs.getBoolean("mirror_size", false)
         set(v) = prefs.edit().putBoolean("mirror_size", v).apply()
     var wallpaper: String
-        get() = prefs.getString("wallpaper", "").orEmpty()
+        get() = com.wanderstest3.pojarush.Media.relocated(prefs.getString("wallpaper", "").orEmpty(), "wallpaper")
         set(v) = prefs.edit().putString("wallpaper", v).apply()
     var wallpaperDim: Float
         get() = prefs.getFloat("wallpaper_dim", 0.20f).coerceIn(0f, 0.90f)
@@ -193,15 +221,29 @@ class ControlSettings(context: Context) {
     var wallpaperVolume: Float
         get() = prefs.getFloat("wallpaper_volume", 0f).coerceIn(0f, 1f)
         set(v) = prefs.edit().putFloat("wallpaper_volume", v.coerceIn(0f, 1f)).apply()
-    var menuMusic: String
-        get() = prefs.getString("menu_music", "").orEmpty()
-        set(v) = prefs.edit().putString("menu_music", v).apply()
     var menuMusicVolume: Float
         get() = prefs.getFloat("menu_music_volume", 0.6f).coerceIn(0f, 1f)
         set(v) = prefs.edit().putFloat("menu_music_volume", v.coerceIn(0f, 1f)).apply()
     var musicShuffle: Boolean
-        get() = prefs.getBoolean("music_shuffle", true)
+        get() = prefs.getBoolean("music_shuffle", false)
         set(v) = prefs.edit().putBoolean("music_shuffle", v).apply()
+    /** `OFF`, `ALL` or `ONE`. */
+    var musicRepeat: String
+        get() = prefs.getString("music_repeat", "ALL").orEmpty()
+        set(v) = prefs.edit().putString("music_repeat", v).apply()
+    /** The music sounds as from another room, and by how much. */
+    var musicMuffled: Boolean
+        get() = prefs.getBoolean("music_muffled", false)
+        set(v) = prefs.edit().putBoolean("music_muffled", v).apply()
+    var musicMuffle: Float
+        get() = prefs.getFloat("music_muffle", 0.60f).coerceIn(0f, 1f)
+        set(v) = prefs.edit().putFloat("music_muffle", v.coerceIn(0f, 1f)).apply()
+    var musicBassOn: Boolean
+        get() = prefs.getBoolean("music_bass_on", false)
+        set(v) = prefs.edit().putBoolean("music_bass_on", v).apply()
+    var musicBass: Float
+        get() = prefs.getFloat("music_bass", 0.60f).coerceIn(0f, 1f)
+        set(v) = prefs.edit().putFloat("music_bass", v.coerceIn(0f, 1f)).apply()
     var musicInMenu: Boolean
         get() = prefs.getBoolean("music_in_menu", true)
         set(v) = prefs.edit().putBoolean("music_in_menu", v).apply()
@@ -217,12 +259,6 @@ class ControlSettings(context: Context) {
     var wallpaperOnboardingDone: Boolean
         get() = prefs.getBoolean("wallpaper_onboarding_done", false)
         set(v) = prefs.edit().putBoolean("wallpaper_onboarding_done", v).apply()
-    var modsEnabled: Boolean
-        get() = prefs.getBoolean("mods_enabled", true)
-        set(v) = prefs.edit().putBoolean("mods_enabled", v).apply()
-    var shadersEnabled: Boolean
-        get() = prefs.getBoolean("shaders_enabled", true)
-        set(v) = prefs.edit().putBoolean("shaders_enabled", v).apply()
 
     fun renderSize(viewWidth: Int, viewHeight: Int): Pair<Int, Int> =
         if (fixedResolution) fixedWidth.coerceIn(64, 7680) to fixedHeight.coerceIn(64, 4320)
@@ -233,7 +269,10 @@ class ControlSettings(context: Context) {
 
     companion object {
         private const val PREFS = "pojarush_controls"
+        const val FONT_SCALE = 0.85f
         val GRAPHICS_APIS = listOf("auto", "vulkan", "opengl")
+        val VSYNCS = listOf("auto", "on", "off")
+        val INPUT_DEVICES = listOf("auto", "touch", "keyboard", "controller")
     }
 }
 
@@ -277,8 +316,14 @@ object ControlLayouts {
     }.getOrNull()
 
     fun import(context: Context, uri: Uri): Entry {
-        val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw IllegalArgumentException("Empty file")
+        // A .zip holds the layout and the HUD icons it uses.
+        val text = if (bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+            HudImages.importLayoutZip(bytes) ?: throw IllegalArgumentException("No layout (.json) in the zip")
+        } else {
+            String(bytes, Charsets.UTF_8)
+        }
         val base = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.ifBlank { null } ?: "layout"
         val layout = ControlLayout.parse(text, base)
         dir.mkdirs()
@@ -290,18 +335,41 @@ object ControlLayouts {
         return Entry("file:${file.name}", layout.name, true)
     }
 
-    fun export(context: Context, id: String, defaultName: String, uri: Uri, target: ExportTarget = ExportTarget.POJARUSH) {
-        val text = when {
-            target == ExportTarget.POJARUSH && id.startsWith("file:") -> File(dir, id.removePrefix("file:")).readText()
-            else -> ControlExport.write(load(context, id, defaultName), target)
-        }
-        context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use { it.write(text) }
-            ?: throw IllegalArgumentException("Cannot write")
+    /** Keeps the layout written in [text], from somewhere that knows its [name] and what [about] it
+     * the layout itself doesn't say. */
+    fun add(text: String, name: String, about: LayoutInfo): String {
+        val layout = ControlLayout.parse(text, name)
+        dir.mkdirs()
+        val file = freeFile(safeName(name))
+        val info = layout.info.copy(author = layout.info.author.ifBlank { about.author }, description = layout.info.description.ifBlank { about.description })
+        file.writeText(ControlLayout.write(layout.copy(name = file.nameWithoutExtension, info = info)))
+        return "file:${file.name}"
     }
 
-    fun fileName(context: Context, id: String, defaultName: String, target: ExportTarget = ExportTarget.POJARUSH): String {
+    /** The layout [id] in Pojarush's format: one that is in it goes as it is, with whatever this
+     * version doesn't know of. */
+    fun text(context: Context, id: String, defaultName: String): String =
+        id.takeIf { it.startsWith("file:") }?.let { File(dir, it.removePrefix("file:")).readText() }?.takeIf { org.json.JSONObject(it).has("pojarush") }
+            ?: ControlLayout.write(load(context, id, defaultName))
+
+    /** Writes the layout for [target]; with [withImages], a .zip of it and of the HUD icons it
+     * uses, which are in a .zip of their own beside it. */
+    fun export(context: Context, id: String, defaultName: String, uri: Uri, target: ExportTarget = ExportTarget.POJARUSH, withImages: Boolean = false) {
+        val layout = load(context, id, defaultName)
+        val text = if (target == ExportTarget.POJARUSH) text(context, id, defaultName) else ControlExport.write(layout, target)
+        val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IllegalArgumentException("Cannot write")
+        if (!withImages) {
+            out.bufferedWriter().use { it.write(text) }
+            return
+        }
+        val base = fileName(context, id, defaultName, target).substringBeforeLast('.')
+        HudImages.exportWithLayout(out, "$base.json", text, HudImages.used(layout))
+    }
+
+    fun fileName(context: Context, id: String, defaultName: String, target: ExportTarget = ExportTarget.POJARUSH, withImages: Boolean = false): String {
         val base = load(context, id, defaultName).name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "layout" }
-        return if (target == ExportTarget.POJARUSH) "$base.json" else "$base (${target.title}).json"
+        val ext = if (withImages) "zip" else "json"
+        return if (target == ExportTarget.POJARUSH) "$base.$ext" else "$base (${target.title}).$ext"
     }
 
     /** Saves a layout file's name and details (author, description, version), in Pojarush's format. */
@@ -332,12 +400,12 @@ object ControlLayouts {
         return "file:${target.name}"
     }
 
-    fun cursorDir(): File = File(Paths.publicRoot, "cursor_image")
+    fun cursorDir(): File = com.wanderstest3.pojarush.Media.privateDir("cursor_image")
 
     fun importCursor(context: Context, uri: Uri): File = importMedia(context, uri, cursorDir(), "cursor")
 
-    fun menuIconDir(): File = File(Paths.publicRoot, "menu-button")
-    fun wallpaperDir(): File = File(Paths.publicRoot, "wallpaper")
+    fun menuIconDir(): File = com.wanderstest3.pojarush.Media.privateDir("menu-button")
+    fun wallpaperDir(): File = com.wanderstest3.pojarush.Media.privateDir("wallpaper")
 
     fun importMenuIcon(context: Context, uri: Uri): File = importMedia(context, uri, menuIconDir(), "icon")
 
@@ -431,14 +499,6 @@ object ControlLayouts {
         target.writeText(ControlLayout.write(layout.copy(name = name.trim().ifEmpty { target.nameWithoutExtension })))
         if (existing != null && existing != target) existing.delete()
         return "file:${target.name}"
-    }
-
-    fun rename(id: String, name: String): String {
-        if (!id.startsWith("file:")) return id
-        val file = File(dir, id.removePrefix("file:"))
-        if (!file.isFile) return id
-        val layout = ControlLayout.parse(file.readText(), file.nameWithoutExtension)
-        return saveNamed(layout, id, name)
     }
 
     fun nameOf(id: String, fallback: String): String = runCatching {

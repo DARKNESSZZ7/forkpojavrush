@@ -1,28 +1,13 @@
 package com.wanderstest3.pojarush.ui
 
-import android.content.Intent
-import android.graphics.Bitmap
-import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,289 +16,245 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.wanderstest3.pojarush.Http
 import com.wanderstest3.pojarush.R
+import com.wanderstest3.pojarush.horizon.GameFiles
+import com.wanderstest3.pojarush.horizon.HorizonManager
+import com.wanderstest3.pojarush.horizon.ModCompiler
+import com.wanderstest3.pojarush.horizon.ModKind
 import com.wanderstest3.pojarush.horizon.ModRegistry
+import com.wanderstest3.pojarush.horizon.ModVersions
+import com.wanderstest3.pojarush.horizon.PackEntry
 import com.wanderstest3.pojarush.horizon.PackKind
 import com.wanderstest3.pojarush.horizon.RegistryEntry
+import com.wanderstest3.pojarush.horizon.RustVersion
+import com.wanderstest3.pojarush.javaedition.BlockIcons
+import com.wanderstest3.pojarush.javaedition.JavaModrinth
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private object RegistryState {
+private const val PAGE = 21
+
+/** Downloads go on while the player looks at other pages. */
+private object Downloading {
+    val scope: CoroutineScope = MainScope()
     val progress = mutableStateMapOf<String, Float>()
 }
 
+/** One tab of Horizon's and Pojarush's own catalogs: what is searched, for which Minecraft, and what was found. */
+class Catalog(val kind: PackKind) {
+    var source by mutableIntStateOf(RegistryEntry.HORIZON)
+    var version by mutableStateOf(HorizonManager.version)
+    var query by mutableStateOf("")
+    var page by mutableIntStateOf(0)
+    var entries by mutableStateOf<List<RegistryEntry>>(emptyList())
+
+    val found by androidx.compose.runtime.derivedStateOf {
+        val words = query.trim().lowercase()
+        if (words.isEmpty()) entries else entries.filter {
+            words in it.name.lowercase() || words in it.id || words in it.summary.lowercase() || words in it.authors.lowercase()
+        }
+    }
+
+    val pages: Int get() = ((found.size + PAGE - 1) / PAGE).coerceAtLeast(1)
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var reload by mutableIntStateOf(0)
+    var loadedReload = 0
+    /** The one to be installed, and the one whose page is open. */
+    var chosen by mutableStateOf<RegistryEntry?>(null)
+    var open by mutableStateOf<RegistryEntry?>(null)
+}
+
+fun sourceName(source: Int): String = if (source == RegistryEntry.POJARUSH) "Pojarush Mods" else "Horizon"
+
+/** The catalog's search and Minecraft, in the page's top card. [sources] has the chips of where it comes from. */
 @Composable
-fun RegistryBrowser(kind: PackKind, onInstalled: () -> Unit) {
-    if (kind != PackKind.MOD) {
-        ModrinthBrowser(kind, onInstalled)
+fun CatalogControls(c: Catalog, sources: @Composable () -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(c, c.source, c.reload, c.version) {
+        val force = c.reload != c.loadedReload
+        c.loading = true
+        c.error = null
+        runCatching { withContext(Dispatchers.IO) { ModRegistry.fetch(c.source, force, c.version).filter { it.packKind == c.kind } } }.onSuccess {
+            c.entries = it
+            c.loadedReload = c.reload
+        }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            c.entries = emptyList()
+            c.error = it.message ?: it.javaClass.simpleName
+        }
+        c.loading = false
+    }
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        sources()
+        RustVersion.entries.forEach { version ->
+            FilterChip(selected = c.version == version, onClick = {
+                c.version = version
+                c.page = 0
+            }, label = { OneLine("Minecraft ${version.game}") })
+        }
+        AreaButton(stringResource(R.string.registry_refresh), Modifier.align(Alignment.CenterVertically), enabled = !c.loading) { c.reload++ }
+        AreaButton(stringResource(R.string.registry_open_site), Modifier.align(Alignment.CenterVertically)) { openSite(context, ModRegistry.site(c.source)) }
+    }
+    SearchField(c.query, Modifier.fillMaxWidth()) {
+        c.query = it
+        c.page = 0
+    }
+    c.error?.let { Hint(stringResource(R.string.registry_failed, it)) }
+    if (c.loading) LoadingRow()
+}
+
+private fun keyOf(entry: RegistryEntry, version: RustVersion) = "${entry.source}:${entry.id}:${version.game}"
+
+/** A catalog mod with no compiled file here, but with its source in the package. */
+private fun compilable(entry: RegistryEntry, version: RustVersion) = ModCompiler.supported && version == RustVersion.newest && entry.packKind == PackKind.MOD && entry.packageUrl.isNotEmpty() &&
+    (entry.problem == RegistryEntry.Problem.WAITING || entry.problem == RegistryEntry.Problem.LICENSE)
+
+@Composable
+private fun shownOf(entry: RegistryEntry, version: RustVersion): Shown {
+    val compile = compilable(entry, version)
+    return Shown(
+        keyOf(entry, version), entry.name, entry.summary,
+        listOfNotNull(entry.version, entry.authors, entry.downloads.takeIf { it > 0 }?.let { "${count(it)} ⬇" }).filter { it.isNotBlank() }.joinToString(" · "),
+        entry.icon, entry.banner, null,
+        note = if (compile) stringResource(R.string.compile_waiting) else entry.problem?.let { problemText(it) } ?: if (entry.compiled && entry.kind == "native-mod") stringResource(R.string.registry_native_ready) else "",
+        bad = !compile && entry.problem != null,
+    )
+}
+
+/** What the button of [entry] says: whether it is there, can be, or only after compiling it. */
+@Composable
+private fun actionOf(entry: RegistryEntry, version: RustVersion, installed: List<PackEntry>): Pair<String, Boolean> {
+    val have = remember(entry, installed) { ModRegistry.installedVersion(entry, installed, version) }
+    val built = installed.any { it.id == entry.id && it.info?.kind == ModKind.READY && ModVersions.compare(it.info.version, entry.version) >= 0 }
+    return when {
+        compilable(entry, version) -> stringResource(if (built) R.string.registry_installed else R.string.compile_button) to (!built && !ModCompiles.busy)
+        entry.problem != null -> stringResource(R.string.registry_tab_download) to false
+        have == null -> stringResource(R.string.registry_tab_download) to true
+        ModVersions.compare(have, entry.version) >= 0 -> stringResource(R.string.registry_installed) to false
+        else -> stringResource(R.string.registry_update) to true
+    }
+}
+
+private fun install(context: android.content.Context, entry: RegistryEntry, version: RustVersion, onInstalled: () -> Unit) {
+    val key = keyOf(entry, version)
+    if (compilable(entry, version)) {
+        ModCompiles.request(context, entry.name) {
+            val file = ModCompiler.packageFile()
+            file.outputStream().use { Http.download(entry.packageUrl, it, entry.size, "SHA-256", entry.sha256) {} }
+            file
+        }
         return
     }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var source by rememberSaveable { mutableIntStateOf(RegistryEntry.POJARUSH) }
-    var entries by remember(source) { mutableStateOf(ModRegistry.cachedEntries(source)) }
-    var error by remember(source) { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    var reload by remember { mutableIntStateOf(0) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var installedVersion by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reload, source) {
-        if (entries != null && reload == 0) return@LaunchedEffect
-        loading = true
-        error = null
-        runCatching { withContext(Dispatchers.IO) { ModRegistry.fetch(force = reload > 0, source = source) } }
-            .onSuccess { entries = it }
-            .onFailure { error = it.message ?: it.javaClass.simpleName }
-        loading = false
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf(RegistryEntry.POJARUSH to "Pojarush Mods", RegistryEntry.HORIZON to "Horizon").forEach { (id, label) ->
-            androidx.compose.material3.FilterChip(
-                selected = source == id,
-                onClick = { if (source != id) { source = id; reload = 0 } },
-                label = { Text(label) },
-            )
-        }
-    }
-    val failedText = stringResource(R.string.registry_failed, "%s")
-    val doneText = stringResource(R.string.registry_installed_toast, "%s")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = { reload++ }, enabled = !loading) { Text(stringResource(R.string.registry_refresh)) }
-        OutlinedButton(onClick = {
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ModRegistry.site(source)))) }
-        }) { Text(stringResource(R.string.registry_open_site), maxLines = 1, modifier = Modifier.basicMarquee()) }
-    }
-    OutlinedTextField(
-        value = query,
-        onValueChange = { query = it },
-        singleLine = true,
-        label = { Text(stringResource(R.string.registry_search)) },
-        modifier = Modifier.fillMaxWidth(),
-    )
-    if (loading) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            Hint(stringResource(R.string.registry_loading))
-        }
-    }
-    error?.let { Hint(stringResource(R.string.registry_failed, it)) }
-    val all = entries ?: return
-    val wanted = when (kind) {
-        PackKind.MOD -> "mod"
-        PackKind.RESOURCE -> "resourcepack"
-        PackKind.SHADER -> "shader"
-    }
-    val q = query.trim().lowercase()
-    val shown = all.filter { it.kind == wanted }.filter {
-        q.isEmpty() || it.name.lowercase().contains(q) || it.summary.lowercase().contains(q) || it.authors.lowercase().contains(q)
-    }
-    if (kind == PackKind.MOD) {
-        val native = all.count { it.kind == "native-mod" }
-        if (native > 0) Hint(stringResource(R.string.registry_native_hidden, native))
-    }
-    if (shown.isEmpty() && !loading) Hint(stringResource(R.string.registry_empty))
-    shown.forEach { entry ->
-        val installed = remember(entry.fileName, installedVersion) { ModRegistry.installedFile(entry) != null }
-        val update = remember(entry.fileName, installedVersion) { !installed && ModRegistry.olderVersions(entry).isNotEmpty() }
-        val progress = RegistryState.progress[entry.id]
-        val page = ModRegistry.page(entry)
-        RegistryRow(entry, installed, progress, update = update, onOpen = page?.let { url ->
-            { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
-        }) {
-            RegistryState.progress[entry.id] = 0f
-            scope.launch {
-                val result = runCatching {
-                    withContext(Dispatchers.IO) {
-                        ModRegistry.install(entry) { p -> scope.launch { RegistryState.progress[entry.id] = p } }
-                    }
-                }
-                RegistryState.progress.remove(entry.id)
-                result.onSuccess {
-                    installedVersion++
-                    onInstalled()
-                    Toast.makeText(context, doneText.replace("%s", entry.name), Toast.LENGTH_SHORT).show()
-                }.onFailure {
-                    Toast.makeText(context, failedText.replace("%s", it.message.orEmpty()), Toast.LENGTH_LONG).show()
-                }
-            }
-        }
+    Downloading.progress[key] = 0f
+    Downloading.scope.launch {
+        val report = { p: Float -> Downloading.scope.launch { if (key in Downloading.progress) Downloading.progress[key] = p }; Unit }
+        val result = runCatching { withContext(Dispatchers.IO) { ModRegistry.install(entry, version, report) } }
+        Downloading.progress.remove(key)
+        result.onSuccess {
+            onInstalled()
+            Toast.makeText(context, context.getString(R.string.registry_installed_toast, entry.name), Toast.LENGTH_SHORT).show()
+        }.onFailure { Toast.makeText(context, context.getString(R.string.registry_failed, it.message.orEmpty()), Toast.LENGTH_LONG).show() }
     }
 }
 
+/** The cards found, [PAGE] at a time, drawn as they scroll into view. */
+fun LazyListScope.catalog(c: Catalog, installed: List<PackEntry>, columns: Int) {
+    val shown = c.found.drop(c.page * PAGE).take(PAGE)
+    if (shown.isEmpty() && !c.loading && c.error == null) item(key = "none") { Hint(stringResource(R.string.registry_empty)) }
+    if (c.pages > 1) item(key = "pager-top") { Pager(c.page, c.pages, c.loading) { c.page = it } }
+    grid(shown, columns, { "${it.source}:${it.kind}:${it.id}" }) { entry, modifier ->
+        val (label, _) = actionOf(entry, c.version, installed)
+        ProjectCard(shownOf(entry, c.version), modifier, label, progress = Downloading.progress[keyOf(entry, c.version)], onAction = { c.chosen = entry }) { c.open = entry }
+    }
+    if (c.pages > 1 && shown.size > 6) item(key = "pager-bottom") { Pager(c.page, c.pages, c.loading) { c.page = it } }
+}
+
+/** Which Minecraft a mod goes into on the left, and what there is of it for that one on the right. */
 @Composable
-private fun RegistryRow(
-    entry: RegistryEntry,
-    installed: Boolean,
-    progress: Float?,
-    update: Boolean = false,
-    onOpen: (() -> Unit)? = null,
-    onInstall: () -> Unit,
-) {
-    val icon by produceState<Bitmap?>(null, entry.icon) {
-        value = withContext(Dispatchers.IO) { ModRegistry.icon(entry) }
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(
-                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x338F09E6)),
-                contentAlignment = Alignment.Center,
-            ) {
-                icon?.let {
-                    Image(
-                        bitmap = it.asImageBitmap(),
-                        contentDescription = null,
-                        modifier = Modifier.size(44.dp),
-                        filterQuality = FilterQuality.None,
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(entry.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.basicMarquee())
-                Text(
-                    when (entry.source) {
-                        RegistryEntry.MODRINTH -> "Minecraft ${entry.game} · ${entry.authors} · ${formatCount(entry.downloads)} ⬇"
-                        RegistryEntry.POJARUSH -> "${entry.version} · ${entry.authors} · ${formatSize(entry.size)} · ${formatCount(entry.downloads)} ⬇"
-                        else -> "${entry.version} · ${entry.authors} · ${formatSize(entry.size)}"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    modifier = Modifier.basicMarquee(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            when {
-                progress != null -> CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                installed -> OutlinedButton(onClick = {}, enabled = false) { Text(stringResource(R.string.registry_installed)) }
-                update -> Button(onClick = onInstall) { Text(stringResource(R.string.registry_update)) }
-                else -> Button(onClick = onInstall) { Text(stringResource(R.string.registry_install)) }
-            }
-        }
-        if (entry.summary.isNotBlank()) {
-            Text(entry.summary, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        }
-        if (progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-    }
-}
-
-private fun formatCount(n: Long): String = when {
-    n >= 1_000_000 -> "%.1fM".format(n / 1_000_000.0)
-    n >= 1_000 -> "%.1fK".format(n / 1_000.0)
-    else -> n.toString()
-}
-
-@Composable
-private fun ModrinthBrowser(kind: PackKind, onInstalled: () -> Unit) {
+fun RegistryDialog(entry: RegistryEntry, c: Catalog, onInstalled: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var query by rememberSaveable(kind) { mutableStateOf("") }
-    var entries by remember(kind) { mutableStateOf<List<RegistryEntry>>(emptyList()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    var page by rememberSaveable(kind) { mutableIntStateOf(0) }
-    var pages by remember(kind) { mutableIntStateOf(1) }
-    var reload by remember { mutableIntStateOf(0) }
-    var installedVersion by remember { mutableIntStateOf(0) }
-    val size = com.wanderstest3.pojarush.horizon.Modrinth.PAGE
-    LaunchedEffect(kind, query, reload, page) {
-        kotlinx.coroutines.delay(if (query.isBlank()) 0L else 400L)
-        loading = true
-        error = null
-        runCatching { withContext(Dispatchers.IO) { com.wanderstest3.pojarush.horizon.Modrinth.search(kind, query, page * size) } }
-            .onSuccess { result ->
-                entries = result.entries
-                pages = ((result.total + size - 1) / size).coerceAtLeast(1)
-            }
-            .onFailure { error = it.message ?: it.javaClass.simpleName }
-        loading = false
+    var version by remember { mutableStateOf(c.version) }
+    val found by produceState<Result<RegistryEntry?>?>(null, version) {
+        value = null
+        value = runCatching { withContext(Dispatchers.IO) { ModRegistry.fetch(entry.source, of = version).firstOrNull { it.id == entry.id && it.kind == entry.kind } } }
     }
-    @Composable
-    fun Pager() {
-        if (pages <= 1) return
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { page-- }, enabled = !loading && page > 0) { Text(stringResource(R.string.registry_prev)) }
-            Text(
-                stringResource(R.string.registry_page, page + 1, pages),
-                modifier = Modifier.weight(1f),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            OutlinedButton(onClick = { page++ }, enabled = !loading && page + 1 < pages) { Text(stringResource(R.string.registry_next)) }
-        }
-    }
-    val failedText = stringResource(R.string.registry_failed, "%s")
-    val doneText = stringResource(R.string.registry_installed_toast, "%s")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = { reload++ }, enabled = !loading) { Text(stringResource(R.string.registry_refresh)) }
-        OutlinedButton(onClick = {
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(com.wanderstest3.pojarush.horizon.Modrinth.site(kind)))) }
-        }) { Text(stringResource(R.string.registry_open_modrinth), maxLines = 1, modifier = Modifier.basicMarquee()) }
-    }
-    OutlinedTextField(
-        value = query,
-        onValueChange = { query = it; page = 0 },
-        singleLine = true,
-        label = { Text(stringResource(R.string.registry_search)) },
-        modifier = Modifier.fillMaxWidth(),
-    )
-    error?.let { Hint(stringResource(R.string.registry_failed, it)) }
-    if (entries.isEmpty() && !loading && error == null) Hint(stringResource(R.string.registry_empty))
-    Pager()
-    entries.forEach { entry ->
-        val installed = remember(entry.id, installedVersion) { ModRegistry.installedFile(entry) != null }
-        val progress = RegistryState.progress[entry.id]
-        RegistryRow(entry, installed, progress) {
-            RegistryState.progress[entry.id] = 0f
-            scope.launch {
-                val result = runCatching {
-                    withContext(Dispatchers.IO) {
-                        com.wanderstest3.pojarush.horizon.Modrinth.install(entry) { p -> scope.launch { RegistryState.progress[entry.id] = p } }
+    val installed by produceState(emptyList<PackEntry>(), version) { value = withContext(Dispatchers.IO) { GameFiles.list(c.kind, version) } }
+    val here = found?.getOrNull()
+    val (label, able) = here?.let { actionOf(it, version, installed) } ?: (stringResource(R.string.registry_tab_download) to false)
+    PojarushAlert(
+        onDismissRequest = onDismiss,
+        title = { OneLine(entry.name) },
+        text = {
+            Halves(
+                left = {
+                    Text(stringResource(R.string.java_for_version), style = MaterialTheme.typography.titleSmall, color = AccentText)
+                    RustVersion.entries.forEach { one ->
+                        ChoiceRow(version == one, "Minecraft ${one.game}", "Rust", icon = { BlockIcon(BlockIcons.of(one.game), 28, "Minecraft") }) { version = one }
                     }
-                }
-                RegistryState.progress.remove(entry.id)
-                result.onSuccess {
-                    installedVersion++
-                    onInstalled()
-                    Toast.makeText(context, doneText.replace("%s", entry.name), Toast.LENGTH_SHORT).show()
-                }.onFailure {
-                    Toast.makeText(context, failedText.replace("%s", it.message.orEmpty()), Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-    if (loading) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            Hint(stringResource(R.string.registry_loading))
-        }
-    }
-    if (entries.isNotEmpty()) Pager()
+                },
+                right = {
+                    Text(stringResource(R.string.java_files), style = MaterialTheme.typography.titleSmall, color = AccentText)
+                    val result = found
+                    when {
+                        result == null -> LoadingRow()
+                        result.isFailure -> Hint(stringResource(R.string.registry_failed, result.exceptionOrNull()?.message.orEmpty()))
+                        here == null -> Hint(stringResource(R.string.java_files_none, "Minecraft ${version.game}"))
+                        else -> {
+                            ChoiceRow(true, here.version, listOf("Minecraft ${here.game}", if (here.size > 0) megabytes(here.size) else "").filter { it.isNotEmpty() }.joinToString(" · ")) {}
+                            val shown = shownOf(here, version)
+                            if (shown.note.isNotEmpty()) Text(shown.note, style = MaterialTheme.typography.bodySmall, color = if (shown.bad) MaterialTheme.colorScheme.error else AccentText)
+                        }
+                    }
+                },
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = able, onClick = {
+                install(context, here!!, version, onInstalled)
+                onDismiss()
+            }) { Text(label) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
-private fun formatSize(bytes: Long): String = when {
-    bytes >= 1024 * 1024 -> "%.2f MB".format(bytes / 1048576.0)
-    bytes >= 1024 -> "%.0f KB".format(bytes / 1024.0)
-    else -> "$bytes B"
+/** A project of Horizon's or Pojarush's catalog inside the launcher. */
+@Composable
+fun RegistryPage(entry: RegistryEntry, c: Catalog, installed: List<PackEntry>) {
+    val context = LocalContext.current
+    val (label, _) = actionOf(entry, c.version, installed)
+    ProjectPage(
+        shownOf(entry, c.version), ModRegistry.page(entry) ?: ModRegistry.site(entry.source), load = {
+            val o = entry.json
+            fun list(key: String): List<String> = o?.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty().filter { it.isNotBlank() }
+            val versions = o?.optJSONArray("versions")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+            val source = o?.optString("source").orEmpty()
+            ProjectDetails(
+                o?.optString("description").orEmpty() + versions.firstOrNull()?.optString("changelog").orEmpty().let { if (it.isBlank()) "" else "\n\n---\n\n### ${entry.version}\n\n$it" },
+                list("screenshots").filter { it.startsWith("https://") }.map { JavaModrinth.Shot(it) },
+                listOf(
+                    context.getString(R.string.page_downloads) to if (entry.downloads > 0) entry.downloads.toString() else "",
+                    context.getString(R.string.page_authors) to entry.authors,
+                    context.getString(R.string.mod_menu_license) to o?.optString("license").orEmpty(),
+                    "Minecraft" to versions.map { it.optString("game") }.distinct().joinToString(", "),
+                    context.getString(R.string.java_versions) to versions.joinToString(", ") { it.optString("version") },
+                    context.getString(R.string.page_categories) to (list("categories") + list("tags")).distinct().joinToString(", "),
+                    context.getString(R.string.page_updated) to versions.firstOrNull()?.optString("published").orEmpty().take(10),
+                ),
+                if (source.startsWith("http")) listOf(context.getString(R.string.mod_menu_sources) to source) else emptyList(),
+            )
+        },
+        action = label, enabled = true, onAction = { c.chosen = entry }, onBack = { c.open = null },
+    )
 }
-

@@ -1,10 +1,10 @@
 name: Build APK
 
-# Builds the release APKs of the app (arm64-v8a and armeabi-v7a) and uploads them as a workflow artifact.
+# Builds the release APKs of the app (arm64-v8a only) and uploads them as a workflow artifact.
 #
 # The preparation bundle (Pojarush/src/main/assets/horizon) is kept out of Git. This workflow takes it from the
 # APK of a published Pojarush_Test3 release, as docs/building.md describes, preferring the release whose tag
-# matches pojarush_version_name. The native libraries (jniLibs) are the ones committed to this repository.
+# matches pojarush_version_name. The game library is built here; the other jniLibs are the committed ones.
 #
 # Signing: with the secrets KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD the APK is signed with that
 # key, so each build installs over the last one. Without them a new key is generated for the run, and a build signed
@@ -22,7 +22,7 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 170
+    timeout-minutes: 340
     env:
       GH_TOKEN: ${{ github.token }}
       UPSTREAM: WandersTest3/Pojarush_Test3
@@ -47,24 +47,20 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;25.2.9519653" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/25.2.9519653" >> "$GITHUB_ENV"
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the Rust version the engine pins
+        run: |
+          rust=$(cat horizon/tools/ci/rust-version)
+          rustup toolchain install "$rust" --profile minimal
+          rustup default "$rust"
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: horizon
 
-      # libadrenotools loads a custom Adreno driver (Turnip); its hook libraries and libpojadreno.so
-      # are built from this checkout by build-android.sh (arm64 only), pinned to one commit.
-      - name: Fetch libadrenotools
-        run: |
-          set -euo pipefail
-          git clone --recurse-submodules https://github.com/bylaws/libadrenotools.git "$RUNNER_TEMP/libadrenotools"
-          git -C "$RUNNER_TEMP/libadrenotools" checkout 8fae8ce254dfc1344527e05301e43f37dea2df80
-          git -C "$RUNNER_TEMP/libadrenotools" submodule update --init --recursive
-          echo "ADRENOTOOLS_SRC=$RUNNER_TEMP/libadrenotools" >> "$GITHUB_ENV"
-
       - name: Build the game for arm64
-        run: ABIS="arm64-v8a" ./horizon/android/build-android.sh
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift
+          ABIS="arm64-v8a" ./horizon/android/build-android.sh
 
       - name: Fetch the preparation bundle from a published release
         run: |
@@ -132,7 +128,7 @@ jobs:
       - name: Build the release APKs
         env:
           OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
-        run: ./gradlew :Pojarush:assembleRelease --stacktrace
+        run: ./gradlew :Pojarush:assembleRelease -Ppojarush_abis=arm64-v8a --stacktrace
 
       - name: Check the signatures
         run: |
