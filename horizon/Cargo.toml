@@ -213,7 +213,7 @@ incremental = true
 # shader pack compiler's containment depend on it.
 [profile.android]
 inherits = "release"
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+codegen-units = 4
 debug = false
 strip = true
