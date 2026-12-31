@@ -230,6 +230,8 @@ pub fn apply_first_launch_mobile(info: &wgpu::AdapterInfo, s: &mut Settings) {
     if name.contains("mali") || name.contains("powervr") {
         apply_preset(Preset::FullPerformance, s);
         s.horizon.animated_textures = false;
+        // Chunk workers on every core but one leave the frame waiting on a phone.
+        s.horizon.workers = 3;
         s.horizon.resolution_scale = s.horizon.resolution_scale.min(75);
         s.render_distance = s.render_distance.min(6);
         s.simulation_distance = s.simulation_distance.min(5);
