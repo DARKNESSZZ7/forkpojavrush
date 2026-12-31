@@ -55,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.wanderstest3.pojarush.BuildConfig
 import com.wanderstest3.pojarush.R
 import com.wanderstest3.pojarush.horizon.HorizonManager
 import kotlin.math.roundToInt
@@ -79,7 +78,6 @@ object Tutorial {
     private const val DONE = "done"
     private const val STEP = "step"
     private const val SEEN = "seen"
-    private const val FOR_EVERYONE = "3.0.2"
 
     private val steps = listOf(
         Lesson(null, R.string.tut_welcome_t, R.string.tut_welcome),
@@ -116,11 +114,10 @@ object Tutorial {
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Before the first screen. The version that brought the tutorial shows it to everyone; after
-     * it, whoever set the launcher up in an older version knows it already. */
-    fun load(context: Context, setUpBefore: Boolean) {
+    /** Before the first screen. The tutorial doesn't start by itself: only [restart] opens it. */
+    fun load(context: Context) {
         val prefs = prefs(context)
-        if (!prefs.contains(DONE)) prefs.edit().putBoolean(DONE, setUpBefore && BuildConfig.VERSION_NAME != FOR_EVERYONE).apply()
+        if (!prefs.contains(DONE)) prefs.edit().putBoolean(DONE, true).apply()
         active = !prefs.getBoolean(DONE, false)
         again = prefs.getBoolean(SEEN, false)
         index = prefs.getInt(STEP, 0).coerceIn(steps.indices)

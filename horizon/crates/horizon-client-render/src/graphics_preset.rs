@@ -223,11 +223,13 @@ pub fn apply_first_launch_tier(tier: HardwareTier, s: &mut Settings) {
     }
 }
 
-/// Mali and PowerVR phones are short of fill rate: on first launch they also start at a lower
-/// resolution and a shorter render distance than the other integrated GPUs.
+/// Mali and PowerVR phones are short of fill rate: on first launch they also start with the
+/// lightest preset, a lower resolution, still textures and a shorter render distance.
 pub fn apply_first_launch_mobile(info: &wgpu::AdapterInfo, s: &mut Settings) {
     let name = info.name.to_ascii_lowercase();
     if name.contains("mali") || name.contains("powervr") {
+        apply_preset(Preset::FullPerformance, s);
+        s.horizon.animated_textures = false;
         s.horizon.resolution_scale = s.horizon.resolution_scale.min(75);
         s.render_distance = s.render_distance.min(6);
         s.simulation_distance = s.simulation_distance.min(5);

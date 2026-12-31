@@ -137,7 +137,7 @@ class MainActivity : ComponentActivity() {
         com.wanderstest3.pojarush.ui.UiPrefs.load(this)
         com.wanderstest3.pojarush.ui.Areas.load(this)
         GithubAccount.load(this)
-        com.wanderstest3.pojarush.ui.Tutorial.load(this, setUpBefore = ControlSettings(this).wallpaperOnboardingDone)
+        com.wanderstest3.pojarush.ui.Tutorial.load(this)
         setContent {
             PojarushTheme {
                 Box(modifier = Modifier.fillMaxSize().background(com.wanderstest3.pojarush.ui.pojarushBackgroundBrush())) {
