@@ -19,6 +19,7 @@ jobs:
           export CXX_aarch64_linux_android="$bin/aarch64-linux-android28-clang++"
           export AR_aarch64_linux_android="$bin/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          export RUSTC_WRAPPER=""
           args=""
           for c in core store sync mime imap gmail graph jmap providers backends auth net caldav ical; do
             args="$args -p hyperbox-$c"
