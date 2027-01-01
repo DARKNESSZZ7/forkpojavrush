@@ -1,0 +1,21 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [Q&A](https://github.com/daedlock/hyperbox/discussions/categories/q-a) and [docs](https://github.com/daedlock/hyperbox/tree/main/docs) first. When Hyperbox does something wrong, use the [bug report](https://github.com/daedlock/hyperbox/issues/new?template=bug_report.yml) instead. Discussions are public: remove addresses, names and server names.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Hyperbox version and system
+      description: Settings → About shows both.
+  - type: input
+    id: account
+    attributes:
+      label: Account type
+      description: Gmail, Microsoft, iCloud, Fastmail, another IMAP server, CalDAV…

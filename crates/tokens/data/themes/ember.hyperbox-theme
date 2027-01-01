@@ -1,0 +1,26 @@
+{
+  "format": "hyperbox-theme",
+  "version": 1,
+  "name": "Ember",
+  "author": "Hossam Saraya",
+  "dark": {
+    "accent": "oklch(0.6977 0.1274 39.1)",
+    "neutral": "oklch(0.2225 0.0041 84.6)",
+    "code": {
+      "name": "#e08060",
+      "attr": "#c8b468",
+      "value": "#8a9868",
+      "mark": "#7890a0"
+    }
+  },
+  "light": {
+    "accent": "oklch(0.5540 0.1465 35.6)",
+    "neutral": "oklch(0.9000 0.0322 82.8)",
+    "code": {
+      "name": "#b84c30",
+      "attr": "#7a6820",
+      "value": "#4a6830",
+      "mark": "#3a6080"
+    }
+  }
+}

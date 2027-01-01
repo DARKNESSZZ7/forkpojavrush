@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The AppStream entry: software centers (GNOME Software, KDE Discover), Flathub and package
+     managers read it. A release build adds its own release entry (packaging/appimage/build.sh). -->
+<component type="desktop-application">
+  <id>email.hyperbox.Hyperbox</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Hyperbox</name>
+  <summary>Hyper fast email client for the modern human, written in Rust</summary>
+  <developer id="email.hyperbox">
+    <name>Hyperbox</name>
+  </developer>
+  <description>
+    <p>
+      Hyperbox is a free and open source mail and calendar app. Every account is in one window,
+      with a calendar and booking links beside your mail. Your mail stays on your computer.
+    </p>
+    <ul>
+      <li>One inbox for every account: Gmail, Outlook, Fastmail, iCloud, Proton and any IMAP server</li>
+      <li>Google, Microsoft 365 and CalDAV calendars, and one link where people book your free time</li>
+      <li>Full-text search over all your mail, on your computer, as you type</li>
+      <li>Read, write and search offline</li>
+      <li>No scripts in mail, remote images blocked until you allow them, tokens in the system keyring</li>
+      <li>Every action has a key, and a command palette</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">email.hyperbox.Hyperbox.desktop</launchable>
+  <provides>
+    <binary>hyperbox</binary>
+    <dbus type="user">email.hyperbox.Hyperbox</dbus>
+    <mediatype>x-scheme-handler/mailto</mediatype>
+  </provides>
+  <url type="homepage">https://hyperbox.email</url>
+  <url type="bugtracker">https://github.com/daedlock/hyperbox/issues</url>
+  <url type="vcs-browser">https://github.com/daedlock/hyperbox</url>
+  <url type="contribute">https://github.com/daedlock/hyperbox/blob/main/CONTRIBUTING.md</url>
+  <categories>
+    <category>Network</category>
+    <category>Email</category>
+  </categories>
+  <keywords>
+    <keyword>mail</keyword>
+    <keyword>email</keyword>
+    <keyword>calendar</keyword>
+    <keyword>imap</keyword>
+    <keyword>gmail</keyword>
+    <keyword>outlook</keyword>
+  </keywords>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The Unified Inbox with an open thread</caption>
+      <image>https://raw.githubusercontent.com/daedlock/hyperbox/main/docs/images/dark-inbox.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The calendar week with events from three accounts</caption>
+      <image>https://raw.githubusercontent.com/daedlock/hyperbox/main/docs/images/dark-calendar.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The command palette</caption>
+      <image>https://raw.githubusercontent.com/daedlock/hyperbox/main/docs/images/dark-palette.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The light theme</caption>
+      <image>https://raw.githubusercontent.com/daedlock/hyperbox/main/docs/images/light-inbox.png</image>
+    </screenshot>
+  </screenshots>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+  </releases>
+</component>

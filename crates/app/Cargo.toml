@@ -1,0 +1,114 @@
+[package]
+name = "hyperbox"
+default-run = "hyperbox"
+description = "Hyperbox desktop app: the QML UI and the bridge to hyperbox-core."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+libc = "0.2"
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+# The editor command in Settings › Advanced, split as a shell splits it (already in the tree).
+shlex = "2"
+# A folder attached to a draft goes as one .zip (already in the tree through Velopack).
+zip = { version = "9", default-features = false, features = ["deflate"] }
+# Accent folding for the recipient suggestions (already in the tree through `url`).
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+hyperbox-avatars = { path = "../avatars" }
+# The log facade that the engine crates, rustls, reqwest and Velopack write to; RUST_LOG syntax.
+log = "0.4"
+env_filter = { version = "2", default-features = false, features = ["std"] }
+hyperbox-auth = { path = "../auth" }
+hyperbox-backends = { path = "../backends" }
+hyperbox-booking = { path = "../booking" }
+hyperbox-caldav = { path = "../caldav" }
+hyperbox-core.workspace = true
+hyperbox-mcp.workspace = true
+hyperbox-ai = { path = "../ai" }
+hyperbox-analytics = { path = "../analytics" }
+hyperbox-crash = { path = "../crash" }
+hyperbox-signature = { path = "../signature" }
+# The image host names an image by the SHA-256 of its bytes; its install key is random.
+sha2 = "0.10"
+getrandom = "0.3"
+hyperbox-gmail = { path = "../gmail" }
+hyperbox-graph = { path = "../graph" }
+hyperbox-ical = { path = "../ical" }
+hyperbox-imap = { path = "../imap" }
+hyperbox-jmap = { path = "../jmap" }
+hyperbox-providers.workspace = true
+hyperbox-mime = { path = "../mime" }
+hyperbox-net = { path = "../net" }
+# Finds the accounts of other mail apps on this computer (docs/adr/0027).
+hyperbox-migrate = { path = "../migrate" }
+hyperbox-demo = { path = "../demo" }
+hyperbox-store = { path = "../store" }
+hyperbox-spell = { path = "../spell" }
+hyperbox-sync = { path = "../sync" }
+hyperbox-desktop.workspace = true
+hyperbox-tokens.workspace = true
+hyperbox-ui.workspace = true
+hyperbox-render.workspace = true
+cxx.workspace = true
+cxx-qt.workspace = true
+cxx-qt-lib.workspace = true
+# A read-only look at a store file that did not open (`service/opening.rs`).
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde = "1"
+serde_json = "1"
+# One request to GitHub's latest release for a package install (`updates.rs`).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+lol_html = "2"
+encoding_rs = "0.8"
+# The AI run folders of the signature window.
+tempfile = "3"
+# Updates of the AppImage (docs/adr/0017). The same version as the `vpk` that packs the release.
+velopack = { version = "=1.3.39-g8d2844f", optional = true }
+semver = { version = "1", optional = true }
+
+# Windows: the launcher pipe of the single instance (`instance/windows.rs`), the app's identity,
+# the notification-area icon's size and background priority (`platform/windows`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(unix)'.dependencies]
+# A folder for a draft's zip is walked through open handles that never follow a link
+# (already in the tree through tempfile).
+rustix = { version = "1", features = ["fs"] }
+
+# A copy while another app has the keyboard focus, on GNOME (`platform/linux/x11_clipboard.rs`).
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13.2"
+
+[dev-dependencies]
+# Graph on FakeGraph (`Backends::with_graph_origin`).
+hyperbox-backends = { path = "../backends", features = ["fake"] }
+hyperbox-conformance = { path = "../conformance" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+wiremock = "0.6"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util", "time"] }
+x11rb = "0.13.2"
+
+[build-dependencies]
+dotenvy = "0.15"
+cxx-qt-build.workspace = true
+
+[[bin]]
+name = "hyperbox-capture"
+path = "src/bin/hyperbox-capture.rs"
+
+[[bin]]
+name = "hyperbox-bench"
+path = "src/bin/hyperbox-bench.rs"
+
+[features]
+default = ["updater"]
+# The AppImage updates itself. Off: no Velopack code (as HYPERBOX_DISABLE_AUTOUPDATE=1).
+updater = ["dep:semver", "dep:velopack"]

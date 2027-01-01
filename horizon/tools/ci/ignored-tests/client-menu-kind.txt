@@ -1,1 +1,0 @@
-horizon-client game::native_menu_refs::tests::client_menu_kind_reads_inventory_container_and_rejects_stale lib daily resources

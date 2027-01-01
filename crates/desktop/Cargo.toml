@@ -1,0 +1,64 @@
+[package]
+name = "hyperbox-desktop"
+description = "What the desktop (Linux, macOS or Windows) says about appearance: light or dark, accent, Material palette, reduced motion. No Qt."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+log = "0.4"
+hyperbox-core.workspace = true
+hyperbox-tokens.workspace = true
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+# The Linux desktop: D-Bus (notifications, the portals, the application interface, the power
+# daemon) and the StatusNotifierItem tray.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+# The app icon for the tray and the notifications.
+image = { version = "0.25", default-features = false, features = ["png"] }
+ashpd = "0.12"
+futures-util = "0.3"
+ksni = "0.3.7"
+# libpulse, at the first sound.
+libloading = "0.8"
+
+# macOS: the user defaults and distributed notifications (appearance), UserNotifications,
+# NSProcessInfo (Low Power Mode) and SMAppService (open at login), through objc2.
+[target.'cfg(target_os = "macos")'.dependencies]
+tokio = { version = "1", features = ["process"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "block2", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSDistributedNotificationCenter",
+    "NSEnumerator", "NSError", "NSNotification", "NSObject", "NSOperation", "NSProcessInfo",
+    "NSSet", "NSString", "NSURL", "NSUserDefaults", "NSValue",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std", "block2", "NSAccessibility", "NSSound", "NSWorkspace",
+] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = [
+    "std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory",
+    "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse",
+    "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger",
+    "UNUserNotificationCenter",
+] }
+objc2-service-management = { version = "0.3", default-features = false, features = [
+    "std", "objc2", "objc2-foundation", "SMAppService",
+] }
+block2 = "0.6"
+dispatch2 = "0.3"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+
+# Windows: the registry (appearance, version, the app's registrations), the system settings,
+# shell file actions (`windows/open.rs`) and the power status; toast notifications through WinRT.
+[target.'cfg(windows)'.dependencies]
+# Explorer starts as a process for Show in folder (`windows/open.rs`).
+tokio = { version = "1", features = ["process"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Power", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-core = "0.62"
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Notifications", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }

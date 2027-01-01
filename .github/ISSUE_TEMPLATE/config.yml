@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Suggest a feature
+    url: https://github.com/daedlock/hyperbox/discussions/new?category=ideas
+    about: Ideas and feature requests go to Discussions › Ideas, where other people can vote for them.
+  - name: Ask a question
+    url: https://github.com/daedlock/hyperbox/discussions/new?category=q-a
+    about: Help with setup, accounts and how Hyperbox works.
+  - name: Report a security problem
+    url: https://github.com/daedlock/hyperbox/security/advisories/new
+    about: In private. Do not open a public issue for a security bug (SECURITY.md).
+  - name: How to report a bug
+    url: https://github.com/daedlock/hyperbox/blob/main/docs/bug-report.md
+    about: Where the log and crash files are, how to get more detail, and what to remove first.
+  - name: Chat on Discord
+    url: https://discord.gg/SWndJDP7tn
+    about: Talk with other people who use Hyperbox.
