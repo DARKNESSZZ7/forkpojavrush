@@ -1,9 +1,0 @@
-[Data Source]
-DisplayName=alex@example.org
-Enabled=true
-Parent=acct-g
-
-[Mail Identity]
-Name=Alex
-Address=alex@example.org
-SignatureUid=sig-script

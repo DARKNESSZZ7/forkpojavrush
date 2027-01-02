@@ -1,5 +1,0 @@
-[Data Source]
-DisplayName=On This Computer
-
-[Mail Account]
-BackendName=maildir

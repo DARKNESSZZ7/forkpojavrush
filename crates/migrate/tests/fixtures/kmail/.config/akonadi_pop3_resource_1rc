@@ -1,5 +1,0 @@
-[General]
-host=pop.example.com
-port=995
-login=alice
-useSSL=true

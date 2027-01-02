@@ -1,2 +1,0 @@
-# The fixtures test CRLF and LF-only line ends: keep their bytes.
-*.ics -text

@@ -1,3 +1,0 @@
-[D-BUS Service]
-Name=email.hyperbox.Hyperbox
-Exec=/usr/bin/hyperbox --background
